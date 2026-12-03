@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#070909">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="dailydoings">
@@ -96,6 +97,7 @@
   <!-- Long-form description popup -->
   <dialog id="note-dialog" class="modal" aria-labelledby="note-dialog-title">
     <form id="note-form" method="dialog" class="modal-card">
+      <div class="sheet-grabber" aria-hidden="true"><span></span></div>
       <div class="modal-head">
         <div>
           <h2 id="note-dialog-title" class="modal-title">Açıklama</h2>
@@ -127,6 +129,7 @@
   <!-- New category popup modal -->
   <dialog id="category-dialog" class="modal" aria-labelledby="category-dialog-title">
     <form id="category-form" method="dialog" class="modal-card">
+      <div class="sheet-grabber" aria-hidden="true"><span></span></div>
       <div class="modal-head">
         <h2 id="category-dialog-title" class="modal-title">Yeni kategori</h2>
         <button id="btn-category-close" type="button" class="icon-btn" aria-label="Kapat"></button>
@@ -186,6 +189,7 @@
   <!-- Monthly calendar modal -->
   <dialog id="calendar-dialog" class="modal" aria-labelledby="calendar-dialog-title">
     <div class="modal-card">
+      <div class="sheet-grabber" aria-hidden="true"><span></span></div>
       <div class="modal-head">
         <div class="calendar-month-nav">
           <button id="btn-prev-month" type="button" class="icon-btn" aria-label="Önceki ay"></button>
@@ -208,6 +212,7 @@
   <!-- Standalone note block modal -->
   <dialog id="standalone-note-dialog" class="modal" aria-labelledby="standalone-note-dialog-title">
     <form id="standalone-note-form" method="dialog" class="modal-card">
+      <div class="sheet-grabber" aria-hidden="true"><span></span></div>
       <div class="modal-head">
         <h2 id="standalone-note-dialog-title" class="modal-title">Yeni not</h2>
         <button id="btn-standalone-note-close" type="button" class="icon-btn" aria-label="Kapat"></button>
@@ -259,6 +264,7 @@
   <dialog id="settings-dialog" class="modal modal-settings" aria-labelledby="settings-dialog-title">
     <div class="modal-card modal-settings-card">
       <div class="settings-sticky-head">
+        <div class="sheet-grabber" aria-hidden="true"><span></span></div>
         <div class="modal-head">
           <div>
             <h2 id="settings-dialog-title" class="modal-title">Ayarlar</h2>
@@ -434,6 +440,34 @@
             </div>
             <button id="set-reduced-motion" type="button" class="switch" role="switch" aria-checked="false" aria-label="Animasyonları azalt"></button>
           </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-title">Günlük hatırlatma</span>
+              <span class="setting-desc">Tamamlanmamış rutinler için bildirim</span>
+            </div>
+            <button id="set-reminder-enabled" type="button" class="switch" role="switch" aria-checked="false" aria-label="Günlük hatırlatma"></button>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-title">Hatırlatma saati</span>
+              <span class="setting-desc">Günlük bildirim ve takvim alarm saati</span>
+            </div>
+            <input id="set-reminder-time" class="field-input time-input tabular" type="time" value="21:00" aria-label="Hatırlatma saati">
+          </div>
+
+          <div class="reminder-actions">
+            <button id="btn-test-notification" type="button" class="btn-secondary">
+              <span id="bell-icon" class="btn-icon"></span>
+              <span>Test bildirimi</span>
+            </button>
+            <button id="btn-download-ics" type="button" class="btn-secondary">
+              <span>iPhone Takvim (.ics)</span>
+            </button>
+          </div>
+
+          <p id="reminder-status" class="field-hint" role="status"></p>
         </div>
 
         <!-- Data tab -->

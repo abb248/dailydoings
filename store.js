@@ -125,6 +125,9 @@ export const DEFAULT_SETTINGS = {
   dragEnabled: true,
   confirmDelete: true,
   reducedMotion: false,
+  reminderEnabled: false,
+  reminderTime: '21:00',
+  lastReminderDate: null,
 };
 
 export const DAYS_SHORT_TR = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
@@ -310,6 +313,18 @@ export function normalizeSettings(raw) {
       typeof src.reducedMotion === 'boolean'
         ? src.reducedMotion
         : DEFAULT_SETTINGS.reducedMotion,
+    reminderEnabled:
+      typeof src.reminderEnabled === 'boolean'
+        ? src.reminderEnabled
+        : DEFAULT_SETTINGS.reminderEnabled,
+    reminderTime:
+      typeof src.reminderTime === 'string' &&
+      /^([01]\d|2[0-3]):[0-5]\d$/.test(src.reminderTime)
+        ? src.reminderTime
+        : DEFAULT_SETTINGS.reminderTime,
+    lastReminderDate: isValidDateKey(src.lastReminderDate)
+      ? src.lastReminderDate
+      : null,
   };
 }
 
@@ -874,4 +889,61 @@ export function importStateJson(jsonStr, todayKey = toDateKey()) {
     throw new Error('Yedek formatı dailydoings ile uyumlu değil.');
   }
   return normalized;
+}
+
+export function shouldTriggerReminder(state, now = new Date()) {
+  const cfg = state?.settings;
+  if (!cfg?.reminderEnabled) return false;
+
+  const today = toDateKey(now);
+  if (cfg.lastReminderDate === today) return false;
+
+  const currentHHMM = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+  if (currentHHMM < cfg.reminderTime) return false;
+
+  const stats = getDayStats(state, today);
+  return stats.total > 0 && stats.completed < stats.total;
+}
+
+export function buildReminderIcs({
+  time = '21:00',
+  url = 'https://abb248.github.io/dailydoings/',
+  startDateKey = toDateKey(),
+} = {}) {
+  const validTime = /^([01]\d|2[0-3]):[0-5]\d$/.test(time) ? time : '21:00';
+  const [hh, mm] = validTime.split(':').map(Number);
+  const start = parseDateKey(startDateKey);
+  const end = new Date(
+    start.getFullYear(),
+    start.getMonth(),
+    start.getDate(),
+    hh,
+    mm + 5,
+    0
+  );
+  const dtStamp = `${startDateKey.replace(/-/g, '')}T${pad2(hh)}${pad2(mm)}00`;
+  const dtEnd = `${toDateKey(end).replace(/-/g, '')}T${pad2(end.getHours())}${pad2(end.getMinutes())}00`;
+
+  return [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//dailydoings//TR',
+    'CALSCALE:GREGORIAN',
+    'BEGIN:VEVENT',
+    `UID:dailydoings-reminder-${validTime.replace(':', '')}@abb248.github.io`,
+    `DTSTAMP:${dtStamp}Z`,
+    `DTSTART:${dtStamp}`,
+    `DTEND:${dtEnd}`,
+    'RRULE:FREQ=DAILY',
+    'SUMMARY:dailydoings',
+    'DESCRIPTION:Günlük rutinlerini kontrol et',
+    `URL:${url}`,
+    'BEGIN:VALARM',
+    'TRIGGER:PT0M',
+    'ACTION:DISPLAY',
+    'DESCRIPTION:dailydoings günlük hatırlatma',
+    'END:VALARM',
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n');
 }

@@ -1,4 +1,9 @@
 import { attachVerticalDragReorder } from './drag.js';
+import {
+  attachHorizontalDaySwipe,
+  attachItemSwipeDelete,
+  attachSheetDismiss,
+} from './gestures.js';
 import { icons } from './icons.js';
 import {
   ACCENTS,
@@ -11,6 +16,7 @@ import {
   addItem,
   addNoteBlock,
   adjustItemCount,
+  buildReminderIcs,
   createCategoryWithOptions,
   deleteCategory,
   deleteItem,
@@ -34,6 +40,7 @@ import {
   saveState,
   setCategoryTag,
   setStartDate,
+  shouldTriggerReminder,
   toDateKey,
   toggleItemDone,
   updateCategoryName,
@@ -64,8 +71,13 @@ let activeStandaloneNoteId = null; // null = create mode, string = edit mode
 let standaloneNoteScope = 'global';
 let modalSelectedTag = 'genel';
 let activeSettingsTab = 'appearance';
+let displayedScore = 0;
+let scoreAnimFrame = null;
+let lastCheckedItemId = null;
+let closeActiveSwipeRow = null;
 
 // DOM refs
+const appShellEl = document.querySelector('.app-shell');
 const themeColorMetaEl = document.querySelector('meta[name="theme-color"]');
 const btnPrevDayEl = document.getElementById('btn-prev-day');
 const btnNextDayEl = document.getElementById('btn-next-day');
@@ -168,6 +180,12 @@ const setDefaultMinutesEl = document.getElementById('set-default-minutes');
 const setDragEnabledEl = document.getElementById('set-drag-enabled');
 const setConfirmDeleteEl = document.getElementById('set-confirm-delete');
 const setReducedMotionEl = document.getElementById('set-reduced-motion');
+const setReminderEnabledEl = document.getElementById('set-reminder-enabled');
+const setReminderTimeEl = document.getElementById('set-reminder-time');
+const btnTestNotificationEl = document.getElementById('btn-test-notification');
+const bellIconEl = document.getElementById('bell-icon');
+const btnDownloadIcsEl = document.getElementById('btn-download-ics');
+const reminderStatusEl = document.getElementById('reminder-status');
 const setStartDateEl = document.getElementById('set-start-date');
 const btnExportJsonEl = document.getElementById('btn-export-json');
 const exportIconEl = document.getElementById('export-icon');
@@ -199,6 +217,38 @@ function initStaticIcons() {
   exportIconEl.innerHTML = icons.download(16);
   importIconEl.innerHTML = icons.upload(16);
   resetSettingsIconEl.innerHTML = icons.rotateCcw(16);
+  bellIconEl.innerHTML = icons.bell(16);
+}
+
+function haptic(ms = 8) {
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(ms);
+    }
+  } catch {
+    // Ignore unsupported environments.
+  }
+}
+
+function prefersReducedMotion() {
+  return (
+    Boolean(state.settings?.reducedMotion) ||
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+}
+
+function closeSheet(dialogEl) {
+  if (!dialogEl?.open) return;
+  if (prefersReducedMotion()) {
+    dialogEl.close();
+    return;
+  }
+  if (dialogEl.classList.contains('is-closing')) return;
+  dialogEl.classList.add('is-closing');
+  window.setTimeout(() => {
+    dialogEl.classList.remove('is-closing');
+    if (dialogEl.open) dialogEl.close();
+  }, 210);
 }
 
 function commitState(nextState) {
@@ -311,13 +361,43 @@ function renderWeekStrip() {
 
 const SCORE_ARC_LENGTH = 276.46;
 
+function animateScoreNumber(target) {
+  if (scoreAnimFrame) {
+    cancelAnimationFrame(scoreAnimFrame);
+    scoreAnimFrame = null;
+  }
+  if (prefersReducedMotion() || displayedScore === target) {
+    displayedScore = target;
+    scoreValueEl.textContent = String(target);
+    return;
+  }
+
+  const from = displayedScore;
+  const start = performance.now();
+  const duration = 280;
+
+  function step(now) {
+    const t = Math.min(1, (now - start) / duration);
+    const eased = 1 - Math.pow(1 - t, 3);
+    const current = Math.round(from + (target - from) * eased);
+    displayedScore = current;
+    scoreValueEl.textContent = String(current);
+    if (t < 1) {
+      scoreAnimFrame = requestAnimationFrame(step);
+    } else {
+      scoreAnimFrame = null;
+    }
+  }
+  scoreAnimFrame = requestAnimationFrame(step);
+}
+
 function renderProgress() {
   const stats = getDayStats(state, selectedDateKey);
   const score = stats.total > 0 ? Math.round(stats.ratio * 100) : 0;
   const prevStats = getDayStats(state, addDays(selectedDateKey, -1));
   const prevScore = prevStats.total > 0 ? Math.round(prevStats.ratio * 100) : 0;
 
-  scoreValueEl.textContent = String(score);
+  animateScoreNumber(score);
   scoreArcEl.style.strokeDashoffset = String(
     SCORE_ARC_LENGTH * (1 - stats.ratio)
   );
@@ -435,9 +515,31 @@ function buildItemRow(category, item, tagMeta) {
   const log = getItemLog(state, selectedDateKey, item.id);
   const mode = tagMeta?.mode || 'check';
 
+  const swipeShell = document.createElement('div');
+  swipeShell.className = 'item-swipe-shell';
+
+  const swipeDeleteBtn = document.createElement('button');
+  swipeDeleteBtn.type = 'button';
+  swipeDeleteBtn.className = 'item-swipe-action';
+  swipeDeleteBtn.textContent = 'Sil';
+  swipeDeleteBtn.setAttribute('aria-label', `${item.name || 'Madde'} sil`);
+  swipeDeleteBtn.addEventListener('click', () => {
+    haptic(12);
+    closeActiveSwipeRow = null;
+    commitState(deleteItem(state, category.id, item.id));
+    renderAll();
+  });
+
+  const swipeContent = document.createElement('div');
+  swipeContent.className = 'item-swipe-content';
+
   const row = document.createElement('div');
   row.className = 'item-row';
   if (log.done) row.classList.add('is-done');
+  if (log.done && lastCheckedItemId === item.id) {
+    row.classList.add('just-checked');
+    lastCheckedItemId = null;
+  }
   row.dataset.itemId = item.id;
 
   const mainRow = document.createElement('div');
@@ -453,7 +555,11 @@ function buildItemRow(category, item, tagMeta) {
   );
   checkBtn.innerHTML = icons.check(16);
   checkBtn.addEventListener('click', () => {
-    commitState(toggleItemDone(state, selectedDateKey, item.id));
+    const nextState = toggleItemDone(state, selectedDateKey, item.id);
+    const nextDone = getItemLog(nextState, selectedDateKey, item.id).done;
+    lastCheckedItemId = nextDone ? item.id : null;
+    haptic(nextDone ? 10 : 6);
+    commitState(nextState);
     renderAll();
   });
 
@@ -582,6 +688,7 @@ function buildItemRow(category, item, tagMeta) {
   delBtn.setAttribute('aria-label', 'Maddeyi sil');
   delBtn.innerHTML = icons.x(16);
   delBtn.addEventListener('click', () => {
+    haptic(10);
     commitState(deleteItem(state, category.id, item.id));
     renderAll();
   });
@@ -602,7 +709,22 @@ function buildItemRow(category, item, tagMeta) {
     row.appendChild(previewBtn);
   }
 
-  return row;
+  swipeContent.appendChild(row);
+  swipeShell.append(swipeDeleteBtn, swipeContent);
+
+  attachItemSwipeDelete(swipeShell, swipeContent, {
+    onOpen: (closeFn) => {
+      if (closeActiveSwipeRow && closeActiveSwipeRow !== closeFn) {
+        closeActiveSwipeRow();
+      }
+      closeActiveSwipeRow = closeFn;
+    },
+    onClose: () => {
+      closeActiveSwipeRow = null;
+    },
+  });
+
+  return swipeShell;
 }
 
 function buildDragHandle() {
@@ -885,10 +1007,20 @@ function renderAll() {
   renderCategories(stats);
 }
 
-function selectDate(dateKey) {
+function selectDate(dateKey, direction = 0) {
+  if (dateKey === selectedDateKey) return;
   selectedDateKey = dateKey;
   calendarCursor = parseDateKey(dateKey);
+  closeActiveSwipeRow = null;
   renderAll();
+
+  if (direction !== 0 && !prefersReducedMotion()) {
+    const cls = direction > 0 ? 'slide-from-right' : 'slide-from-left';
+    categoriesListEl.classList.remove('slide-from-right', 'slide-from-left');
+    void categoriesListEl.offsetWidth;
+    categoriesListEl.classList.add(cls);
+  }
+  if (direction !== 0) haptic(6);
 }
 
 function setFabMenu(open) {
@@ -912,7 +1044,7 @@ function openNoteModal(categoryId, itemId) {
 
 function closeNoteModal() {
   activeNoteTarget = null;
-  if (noteDialogEl.open) noteDialogEl.close();
+  closeSheet(noteDialogEl);
 }
 
 noteFormEl.addEventListener('submit', (e) => {
@@ -976,7 +1108,7 @@ function openStandaloneNoteModal(noteId = null) {
 
 function closeStandaloneNoteModal() {
   activeStandaloneNoteId = null;
-  if (standaloneNoteDialogEl.open) standaloneNoteDialogEl.close();
+  closeSheet(standaloneNoteDialogEl);
 }
 
 standaloneNoteScopeEl.addEventListener('click', (e) => {
@@ -1066,7 +1198,7 @@ function renderCalendarGrid() {
     btn.append(num, dot);
     btn.addEventListener('click', () => {
       selectDate(cell.dateKey);
-      calendarDialogEl.close();
+      closeSheet(calendarDialogEl);
     });
 
     calendarGridEl.appendChild(btn);
@@ -1082,13 +1214,13 @@ function openCalendarModal() {
 btnCalendarEl.addEventListener('click', openCalendarModal);
 btnDateTriggerEl.addEventListener('click', openCalendarModal);
 btnPrevDayEl.addEventListener('click', () => {
-  selectDate(addDays(selectedDateKey, -1));
+  selectDate(addDays(selectedDateKey, -1), -1);
 });
 btnNextDayEl.addEventListener('click', () => {
-  selectDate(addDays(selectedDateKey, 1));
+  selectDate(addDays(selectedDateKey, 1), 1);
 });
 
-btnCalendarCloseEl.addEventListener('click', () => calendarDialogEl.close());
+btnCalendarCloseEl.addEventListener('click', () => closeSheet(calendarDialogEl));
 btnPrevMonthEl.addEventListener('click', () => {
   calendarCursor = new Date(
     calendarCursor.getFullYear(),
@@ -1107,11 +1239,11 @@ btnNextMonthEl.addEventListener('click', () => {
 });
 btnJumpStartEl.addEventListener('click', () => {
   selectDate(state.startDate);
-  calendarDialogEl.close();
+  closeSheet(calendarDialogEl);
 });
 btnJumpTodayEl.addEventListener('click', () => {
   selectDate(todayKey);
-  calendarDialogEl.close();
+  closeSheet(calendarDialogEl);
 });
 
 // Settings modal logic
@@ -1202,6 +1334,8 @@ function syncSettingsUI() {
   setSwitchValue(setDragEnabledEl, cfg.dragEnabled);
   setSwitchValue(setConfirmDeleteEl, cfg.confirmDelete);
   setSwitchValue(setReducedMotionEl, cfg.reducedMotion);
+  setSwitchValue(setReminderEnabledEl, cfg.reminderEnabled);
+  setReminderTimeEl.value = cfg.reminderTime;
 
   setStartDateEl.value = state.startDate;
 }
@@ -1265,6 +1399,74 @@ function initSettingsEvents() {
   bindSwitch(setConfirmDeleteEl, 'confirmDelete');
   bindSwitch(setReducedMotionEl, 'reducedMotion');
 
+  setReminderEnabledEl.addEventListener('click', async () => {
+    const nextEnabled = !state.settings.reminderEnabled;
+    if (!nextEnabled) {
+      patchSetting({ reminderEnabled: false });
+      reminderStatusEl.textContent = 'Günlük hatırlatma kapatıldı';
+      return;
+    }
+
+    if (!('Notification' in window)) {
+      patchSetting({ reminderEnabled: true });
+      reminderStatusEl.textContent =
+        'Bu tarayıcıda bildirim yok — iPhone Takvim (.ics) kullanabilirsin';
+      return;
+    }
+
+    let perm = Notification.permission;
+    if (perm === 'default') {
+      try {
+        perm = await Notification.requestPermission();
+      } catch {
+        perm = Notification.permission;
+      }
+    }
+
+    if (perm === 'granted') {
+      patchSetting({ reminderEnabled: true });
+      reminderStatusEl.textContent =
+        'Bildirim izni aktif — saat geldiğinde uyarılacak';
+    } else {
+      patchSetting({ reminderEnabled: false });
+      reminderStatusEl.textContent =
+        'iPhone bildirimleri için Ana Ekrana Ekle yap veya .ics alarm ekle';
+    }
+  });
+
+  setReminderTimeEl.addEventListener('change', (e) => {
+    if (!e.target.value) return;
+    patchSetting({ reminderTime: e.target.value });
+    reminderStatusEl.textContent = `Saat ${e.target.value} olarak ayarlandı`;
+  });
+
+  btnTestNotificationEl.addEventListener('click', async () => {
+    const ok = await sendAppNotification(
+      'dailydoings',
+      'Günlük rutinlerini kontrol etme zamanı'
+    );
+    reminderStatusEl.textContent = ok
+      ? 'Test bildirimi gönderildi'
+      : 'Bildirim izni yok — iPhone için Ana Ekrana Ekle veya .ics kullan';
+  });
+
+  btnDownloadIcsEl.addEventListener('click', () => {
+    const ics = buildReminderIcs({
+      time: state.settings.reminderTime,
+      url: 'https://abb248.github.io/dailydoings/',
+      startDateKey: todayKey,
+    });
+    const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'dailydoings-hatirlatici.ics';
+    link.click();
+    URL.revokeObjectURL(url);
+    reminderStatusEl.textContent =
+      'Takvim dosyası indirildi — açıp Ekle diyerek günlük alarm kur';
+  });
+
   setDefaultSetsEl.addEventListener('input', (e) => {
     patchSetting({ defaultSportSets: e.target.value });
   });
@@ -1292,13 +1494,60 @@ function initSettingsEvents() {
   });
 }
 
+async function sendAppNotification(title, body) {
+  if (!('Notification' in window)) return false;
+  let perm = Notification.permission;
+  if (perm === 'default') {
+    try {
+      perm = await Notification.requestPermission();
+    } catch {
+      return false;
+    }
+  }
+  if (perm !== 'granted') return false;
+
+  try {
+    if ('serviceWorker' in navigator) {
+      const reg = await navigator.serviceWorker.ready;
+      if (reg && typeof reg.showNotification === 'function') {
+        await reg.showNotification(title, {
+          body,
+          icon: './icons/icon-192.png',
+          badge: './icons/icon-192.png',
+          tag: 'dailydoings-daily',
+        });
+        return true;
+      }
+    }
+    new Notification(title, { body, icon: './icons/icon-192.png' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function checkDailyReminder() {
+  const now = new Date();
+  if (!shouldTriggerReminder(state, now)) return;
+  const stats = getDayStats(state, toDateKey(now));
+  const remaining = stats.total - stats.completed;
+  const sent = await sendAppNotification(
+    'dailydoings',
+    `Bugün ${remaining} tamamlanmamış madde kaldı`
+  );
+  if (sent) {
+    commitState(updateSettings(state, { lastReminderDate: toDateKey(now) }));
+  }
+}
+
 btnBackupEl.addEventListener('click', () => {
   backupStatusEl.textContent = '';
+  reminderStatusEl.textContent = '';
   switchSettingsTab(activeSettingsTab);
   syncSettingsUI();
   settingsDialogEl.showModal();
 });
-btnSettingsCloseEl.addEventListener('click', () => settingsDialogEl.close());
+btnSettingsCloseEl.addEventListener('click', () => closeSheet(settingsDialogEl));
 
 btnExportJsonEl.addEventListener('click', () => {
   const blob = new Blob([exportStateJson(state)], {
@@ -1416,7 +1665,7 @@ function openCategoryModal() {
 }
 
 function closeCategoryModal() {
-  if (categoryDialogEl.open) categoryDialogEl.close();
+  closeSheet(categoryDialogEl);
 }
 
 categoryFormEl.addEventListener('submit', (e) => {
@@ -1476,7 +1725,7 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-// Backdrop click closes native dialogs
+// Backdrop click & pull-down sheet dismiss for native dialogs
 for (const dialog of [
   noteDialogEl,
   categoryDialogEl,
@@ -1486,10 +1735,26 @@ for (const dialog of [
 ]) {
   dialog.addEventListener('click', (e) => {
     if (e.target === dialog) {
-      dialog.close();
+      closeSheet(dialog);
     }
   });
+  attachSheetDismiss(dialog, {
+    onClose: () => closeSheet(dialog),
+  });
 }
+
+// Horizontal swipe anywhere on app canvas switches previous/next day
+attachHorizontalDaySwipe(appShellEl, {
+  onPrevDay: () => selectDate(addDays(selectedDateKey, -1), -1),
+  onNextDay: () => selectDate(addDays(selectedDateKey, 1), 1),
+  isBlocked: (target) =>
+    Boolean(
+      document.querySelector('dialog[open]') ||
+        target.closest(
+          '.drag-handle, .category-pills, .item-swipe-shell, input, textarea, button'
+        )
+    ),
+});
 
 // Keep "today" accurate if app stays open past midnight on phone
 document.addEventListener('visibilitychange', () => {
@@ -1501,6 +1766,7 @@ document.addEventListener('visibilitychange', () => {
     if (wasViewingToday) selectedDateKey = freshToday;
     renderAll();
   }
+  checkDailyReminder();
 });
 
 // Attach smooth 60fps FLIP drag-and-drop for categories and standalone notes
@@ -1525,3 +1791,5 @@ if ('serviceWorker' in navigator && window.location.protocol !== 'file:') {
 initStaticIcons();
 initSettingsEvents();
 renderAll();
+checkDailyReminder();
+window.setInterval(checkDailyReminder, 60000);

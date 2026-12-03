@@ -9,6 +9,7 @@ import {
   addItem,
   addNoteBlock,
   adjustItemCount,
+  buildReminderIcs,
   createCategoryWithOptions,
   deleteCategory,
   deleteNoteBlock,
@@ -28,6 +29,7 @@ import {
   saveState,
   setCategoryTag,
   setStartDate,
+  shouldTriggerReminder,
   toDateKey,
   toggleItemDone,
   updateCategoryName,
@@ -315,4 +317,48 @@ test('standalone note blocks support global/daily visibility, exclude from score
     state.categories.some((b) => b.id === dailyAdd.noteId),
     false
   );
+});
+
+test('reminder trigger checks time, completion and daily dedupe, and builds valid ICS', () => {
+  const storage = createMemoryStorage();
+  let state = loadState(storage, '2026-12-03');
+  state = updateSettings(state, { reminderEnabled: true, reminderTime: '21:00' });
+
+  // Before reminder time -> false
+  assert.equal(
+    shouldTriggerReminder(state, new Date(2026, 11, 3, 20, 59, 0)),
+    false
+  );
+  // At/after reminder time with incomplete items -> true
+  assert.equal(
+    shouldTriggerReminder(state, new Date(2026, 11, 3, 21, 0, 0)),
+    true
+  );
+
+  // Already sent today -> false
+  const sentToday = updateSettings(state, { lastReminderDate: '2026-12-03' });
+  assert.equal(
+    shouldTriggerReminder(sentToday, new Date(2026, 11, 3, 21, 15, 0)),
+    false
+  );
+
+  // All items completed -> false
+  let doneAll = toggleItemDone(state, '2026-12-03', state.categories[0].items[0].id);
+  doneAll = toggleItemDone(doneAll, '2026-12-03', state.categories[1].items[0].id);
+  assert.equal(
+    shouldTriggerReminder(doneAll, new Date(2026, 11, 3, 21, 30, 0)),
+    false
+  );
+
+  const ics = buildReminderIcs({
+    time: '08:30',
+    url: 'https://abb248.github.io/dailydoings/',
+    startDateKey: '2026-12-03',
+  });
+  assert.match(ics, /BEGIN:VCALENDAR/);
+  assert.match(ics, /BEGIN:VEVENT/);
+  assert.match(ics, /DTSTART:20261203T083000/);
+  assert.match(ics, /RRULE:FREQ=DAILY/);
+  assert.match(ics, /BEGIN:VALARM/);
+  assert.match(ics, /END:VCALENDAR/);
 });
