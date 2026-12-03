@@ -45,7 +45,90 @@ export const TAGS = [
   },
 ];
 
+export const THEMES = [
+  {
+    id: 'opal',
+    label: 'Opal Obsidian',
+    bg: '#070909',
+    surface: '#0f1313',
+    accent: '#5eead4',
+    themeColor: '#070909',
+  },
+  {
+    id: 'graphite',
+    label: 'Graphite',
+    bg: '#141415',
+    surface: '#19191b',
+    accent: '#d99b52',
+    themeColor: '#141415',
+  },
+  {
+    id: 'midnight',
+    label: 'Midnight Ink',
+    bg: '#070910',
+    surface: '#101522',
+    accent: '#60a5fa',
+    themeColor: '#070910',
+  },
+  {
+    id: 'espresso',
+    label: 'Warm Espresso',
+    bg: '#110f0d',
+    surface: '#1b1714',
+    accent: '#e09f5a',
+    themeColor: '#110f0d',
+  },
+  {
+    id: 'amoled',
+    label: 'AMOLED Pure',
+    bg: '#000000',
+    surface: '#0c0c0d',
+    accent: '#34d399',
+    themeColor: '#000000',
+  },
+  {
+    id: 'paper',
+    label: 'Light Paper',
+    bg: '#f5f4f0',
+    surface: '#ffffff',
+    accent: '#0f8f68',
+    themeColor: '#f5f4f0',
+  },
+];
+
+export const ACCENTS = [
+  { id: 'theme', label: 'Tema', color: null },
+  { id: 'mint', label: 'Mint', color: '#5eead4' },
+  { id: 'amber', label: 'Kehribar', color: '#e5a955' },
+  { id: 'blue', label: 'Mavi', color: '#60a5fa' },
+  { id: 'coral', label: 'Mercan', color: '#f07178' },
+  { id: 'silver', label: 'Gümüş', color: '#d4d8d7' },
+];
+
+export const DEFAULT_SETTINGS = {
+  theme: 'opal',
+  accent: 'theme',
+  ambientGlow: true,
+  radius: 'normal',
+  density: 'normal',
+  fontSize: 'normal',
+  showScore: true,
+  showCategoryPills: true,
+  showWeekStrip: true,
+  showCardMeters: true,
+  notePreviewLines: '2',
+  initialExpand: 'first',
+  weekStart: 'monday',
+  defaultSportSets: 3,
+  defaultSportReps: 5,
+  defaultFocusMinutes: 30,
+  dragEnabled: true,
+  confirmDelete: true,
+  reducedMotion: false,
+};
+
 export const DAYS_SHORT_TR = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
+export const DAYS_SHORT_SUN_TR = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
 
 export const MONTHS_TR = [
   'Ocak',
@@ -63,6 +146,8 @@ export const MONTHS_TR = [
 ];
 
 const TAG_MAP = new Map(TAGS.map((t) => [t.id, t]));
+const THEME_IDS = new Set(THEMES.map((t) => t.id));
+const ACCENT_IDS = new Set(ACCENTS.map((a) => a.id));
 
 export function getTagMeta(tagId) {
   return TAG_MAP.get(tagId) ?? null;
@@ -115,16 +200,19 @@ export function diffDays(startKey, targetKey) {
   return Math.round((utcTarget - utcStart) / 86400000);
 }
 
-export function getWeekDates(selectedKey) {
+export function getWeekDates(selectedKey, weekStart = 'monday') {
   const d = parseDateKey(selectedKey);
-  const mondayOffset = (d.getDay() + 6) % 7; // Monday = 0, Sunday = 6
-  const mondayKey = addDays(selectedKey, -mondayOffset);
-  return Array.from({ length: 7 }, (_, i) => addDays(mondayKey, i));
+  const startOffset = weekStart === 'sunday' ? d.getDay() : (d.getDay() + 6) % 7;
+  const firstKey = addDays(selectedKey, -startOffset);
+  return Array.from({ length: 7 }, (_, i) => addDays(firstKey, i));
 }
 
-export function getMonthGrid(year, monthIndex) {
+export function getMonthGrid(year, monthIndex, weekStart = 'monday') {
   const firstOfMonth = new Date(year, monthIndex, 1);
-  const startOffset = (firstOfMonth.getDay() + 6) % 7;
+  const startOffset =
+    weekStart === 'sunday'
+      ? firstOfMonth.getDay()
+      : (firstOfMonth.getDay() + 6) % 7;
   const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
   const totalCells = Math.ceil((startOffset + daysInMonth) / 7) * 7;
   const startDate = new Date(year, monthIndex, 1 - startOffset);
@@ -155,13 +243,85 @@ export function formatShortTurkishDate(key) {
   return `${d.getDate()} ${MONTHS_TR[d.getMonth()]}`;
 }
 
+export function normalizeSettings(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  return {
+    theme: THEME_IDS.has(src.theme) ? src.theme : DEFAULT_SETTINGS.theme,
+    accent: ACCENT_IDS.has(src.accent) ? src.accent : DEFAULT_SETTINGS.accent,
+    ambientGlow:
+      typeof src.ambientGlow === 'boolean'
+        ? src.ambientGlow
+        : DEFAULT_SETTINGS.ambientGlow,
+    radius: ['sharp', 'normal', 'soft'].includes(src.radius)
+      ? src.radius
+      : DEFAULT_SETTINGS.radius,
+    density: ['compact', 'normal', 'spacious'].includes(src.density)
+      ? src.density
+      : DEFAULT_SETTINGS.density,
+    fontSize: ['sm', 'normal', 'lg'].includes(src.fontSize)
+      ? src.fontSize
+      : DEFAULT_SETTINGS.fontSize,
+    showScore:
+      typeof src.showScore === 'boolean'
+        ? src.showScore
+        : DEFAULT_SETTINGS.showScore,
+    showCategoryPills:
+      typeof src.showCategoryPills === 'boolean'
+        ? src.showCategoryPills
+        : DEFAULT_SETTINGS.showCategoryPills,
+    showWeekStrip:
+      typeof src.showWeekStrip === 'boolean'
+        ? src.showWeekStrip
+        : DEFAULT_SETTINGS.showWeekStrip,
+    showCardMeters:
+      typeof src.showCardMeters === 'boolean'
+        ? src.showCardMeters
+        : DEFAULT_SETTINGS.showCardMeters,
+    notePreviewLines: ['0', '1', '2', 'full'].includes(String(src.notePreviewLines))
+      ? String(src.notePreviewLines)
+      : DEFAULT_SETTINGS.notePreviewLines,
+    initialExpand: ['first', 'all', 'none'].includes(src.initialExpand)
+      ? src.initialExpand
+      : DEFAULT_SETTINGS.initialExpand,
+    weekStart: ['monday', 'sunday'].includes(src.weekStart)
+      ? src.weekStart
+      : DEFAULT_SETTINGS.weekStart,
+    defaultSportSets:
+      src.defaultSportSets !== undefined
+        ? clampCount(src.defaultSportSets)
+        : DEFAULT_SETTINGS.defaultSportSets,
+    defaultSportReps:
+      src.defaultSportReps !== undefined
+        ? clampCount(src.defaultSportReps)
+        : DEFAULT_SETTINGS.defaultSportReps,
+    defaultFocusMinutes:
+      src.defaultFocusMinutes !== undefined
+        ? clampCount(src.defaultFocusMinutes)
+        : DEFAULT_SETTINGS.defaultFocusMinutes,
+    dragEnabled:
+      typeof src.dragEnabled === 'boolean'
+        ? src.dragEnabled
+        : DEFAULT_SETTINGS.dragEnabled,
+    confirmDelete:
+      typeof src.confirmDelete === 'boolean'
+        ? src.confirmDelete
+        : DEFAULT_SETTINGS.confirmDelete,
+    reducedMotion:
+      typeof src.reducedMotion === 'boolean'
+        ? src.reducedMotion
+        : DEFAULT_SETTINGS.reducedMotion,
+  };
+}
+
 export function createInitialState(todayKey = toDateKey()) {
   return {
     version: 1,
     startDate: todayKey,
+    settings: { ...DEFAULT_SETTINGS },
     categories: [
       {
         id: 'seed_workout',
+        kind: 'category',
         name: 'Antrenman',
         tag: 'spor',
         items: [
@@ -177,6 +337,7 @@ export function createInitialState(todayKey = toDateKey()) {
       },
       {
         id: 'seed_care',
+        kind: 'category',
         name: 'Günlük Bakım',
         tag: 'bakim',
         items: [
@@ -205,25 +366,45 @@ function normalizeState(raw, fallbackTodayKey) {
   }
 
   const startDate = isValidDateKey(raw.startDate) ? raw.startDate : fallbackTodayKey;
+  const settings = normalizeSettings(raw.settings);
   const categories = raw.categories
     .filter((c) => c && typeof c === 'object' && typeof c.id === 'string')
-    .map((c) => ({
-      id: c.id,
-      name: typeof c.name === 'string' ? c.name : '',
-      tag: typeof c.tag === 'string' && TAG_MAP.has(c.tag) ? c.tag : null,
-      items: Array.isArray(c.items)
-        ? c.items
-            .filter((it) => it && typeof it === 'object' && typeof it.id === 'string')
-            .map((it) => ({
-              id: it.id,
-              name: typeof it.name === 'string' ? it.name : '',
-              note: typeof it.note === 'string' ? it.note : '',
-              sets: clampCount(it.sets ?? 0),
-              reps: clampCount(it.reps ?? 0),
-              minutes: clampCount(it.minutes ?? 0),
-            }))
-        : [],
-    }));
+    .map((c) => {
+      if (c.kind === 'note') {
+        const scope = c.scope === 'daily' ? 'daily' : 'global';
+        return {
+          id: c.id,
+          kind: 'note',
+          title: typeof c.title === 'string' ? c.title : '',
+          content: typeof c.content === 'string' ? c.content : '',
+          scope,
+          dateKey:
+            scope === 'daily' && isValidDateKey(c.dateKey)
+              ? c.dateKey
+              : scope === 'daily'
+              ? fallbackTodayKey
+              : null,
+        };
+      }
+      return {
+        id: c.id,
+        kind: 'category',
+        name: typeof c.name === 'string' ? c.name : '',
+        tag: typeof c.tag === 'string' && TAG_MAP.has(c.tag) ? c.tag : null,
+        items: Array.isArray(c.items)
+          ? c.items
+              .filter((it) => it && typeof it === 'object' && typeof it.id === 'string')
+              .map((it) => ({
+                id: it.id,
+                name: typeof it.name === 'string' ? it.name : '',
+                note: typeof it.note === 'string' ? it.note : '',
+                sets: clampCount(it.sets ?? 0),
+                reps: clampCount(it.reps ?? 0),
+                minutes: clampCount(it.minutes ?? 0),
+              }))
+          : [],
+      };
+    });
 
   const logs = {};
   if (raw.logs && typeof raw.logs === 'object' && !Array.isArray(raw.logs)) {
@@ -249,6 +430,7 @@ function normalizeState(raw, fallbackTodayKey) {
   return {
     version: 1,
     startDate,
+    settings,
     categories,
     logs,
   };
@@ -281,22 +463,53 @@ export function saveState(storage, state) {
   }
 }
 
-function buildDefaultItem(tagId) {
+export function updateSettings(state, patch) {
+  return {
+    ...state,
+    settings: normalizeSettings({ ...(state.settings || DEFAULT_SETTINGS), ...patch }),
+  };
+}
+
+export function resetSettings(state) {
+  return {
+    ...state,
+    settings: { ...DEFAULT_SETTINGS },
+  };
+}
+
+export function setStartDate(state, dateKey) {
+  if (!isValidDateKey(dateKey)) return state;
+  return {
+    ...state,
+    startDate: dateKey,
+  };
+}
+
+export function isBlockVisibleOnDate(block, dateKey) {
+  if (!block) return false;
+  if (block.kind !== 'note') return true;
+  if (block.scope !== 'daily') return true;
+  return block.dateKey === dateKey;
+}
+
+function buildDefaultItem(tagId, settings = DEFAULT_SETTINGS) {
+  const cfg = normalizeSettings(settings);
   const isExercise = tagId === 'spor';
   const isDuration = tagId === 'odak';
   return {
     id: makeId('item'),
     name: '',
     note: '',
-    sets: isExercise ? 3 : 0,
-    reps: isExercise ? 5 : 0,
-    minutes: isDuration ? 30 : 0,
+    sets: isExercise ? cfg.defaultSportSets : 0,
+    reps: isExercise ? cfg.defaultSportReps : 0,
+    minutes: isDuration ? cfg.defaultFocusMinutes : 0,
   };
 }
 
 export function addCategory(state) {
   const category = {
     id: makeId('cat'),
+    kind: 'category',
     name: '',
     tag: null,
     items: [],
@@ -320,7 +533,7 @@ export function createCategoryWithOptions(
     const itemName = String(firstItem.name ?? '').trim();
     const itemNote = String(firstItem.note ?? '').trim();
     if (itemName.length > 0 || itemNote.length > 0) {
-      const base = buildDefaultItem(validTag);
+      const base = buildDefaultItem(validTag, state.settings);
       items.push({
         ...base,
         name: itemName,
@@ -339,6 +552,7 @@ export function createCategoryWithOptions(
 
   const category = {
     id: makeId('cat'),
+    kind: 'category',
     name: cleanName,
     tag: validTag,
     items,
@@ -354,7 +568,9 @@ export function updateCategoryName(state, categoryId, name) {
   return {
     ...state,
     categories: state.categories.map((cat) =>
-      cat.id === categoryId ? { ...cat, name: String(name ?? '') } : cat
+      cat.id === categoryId && cat.kind !== 'note'
+        ? { ...cat, name: String(name ?? '') }
+        : cat
     ),
   };
 }
@@ -364,16 +580,20 @@ export function setCategoryTag(state, categoryId, tagId) {
   return {
     ...state,
     categories: state.categories.map((cat) => {
-      if (cat.id !== categoryId) return cat;
+      if (cat.id !== categoryId || cat.kind === 'note') return cat;
       const items =
-        cat.items.length === 0 ? [buildDefaultItem(tagId)] : cat.items;
+        cat.items.length === 0
+          ? [buildDefaultItem(tagId, state.settings)]
+          : cat.items;
       return { ...cat, tag: tagId, items };
     }),
   };
 }
 
 export function deleteCategory(state, categoryId) {
-  const target = state.categories.find((c) => c.id === categoryId);
+  const target = state.categories.find(
+    (c) => c.id === categoryId && c.kind !== 'note'
+  );
   if (!target) return state;
 
   const removedIds = new Set(target.items.map((it) => it.id));
@@ -397,11 +617,100 @@ export function deleteCategory(state, categoryId) {
   };
 }
 
+export function addNoteBlock(
+  state,
+  { title = '', content = '', scope = 'global', dateKey = null } = {}
+) {
+  const validScope = scope === 'daily' ? 'daily' : 'global';
+  const noteBlock = {
+    id: makeId('note'),
+    kind: 'note',
+    title: String(title ?? '').trim(),
+    content: String(content ?? '').trim(),
+    scope: validScope,
+    dateKey: validScope === 'daily' && isValidDateKey(dateKey) ? dateKey : null,
+  };
+  return {
+    state: {
+      ...state,
+      categories: [...state.categories, noteBlock],
+    },
+    noteId: noteBlock.id,
+  };
+}
+
+export function updateNoteBlock(state, noteId, patch) {
+  return {
+    ...state,
+    categories: state.categories.map((block) => {
+      if (block.id !== noteId || block.kind !== 'note') return block;
+      const nextScope =
+        patch.scope === 'daily' || patch.scope === 'global'
+          ? patch.scope
+          : block.scope;
+      const nextDateKey =
+        nextScope === 'daily'
+          ? isValidDateKey(patch.dateKey)
+            ? patch.dateKey
+            : block.dateKey
+          : null;
+      return {
+        ...block,
+        title:
+          patch.title !== undefined ? String(patch.title).trim() : block.title,
+        content:
+          patch.content !== undefined
+            ? String(patch.content).trim()
+            : block.content,
+        scope: nextScope,
+        dateKey: nextDateKey,
+      };
+    }),
+  };
+}
+
+export function deleteNoteBlock(state, noteId) {
+  return {
+    ...state,
+    categories: state.categories.filter(
+      (b) => !(b.id === noteId && b.kind === 'note')
+    ),
+  };
+}
+
+export function reorderBlocks(state, orderedVisibleIds) {
+  if (!Array.isArray(orderedVisibleIds) || orderedVisibleIds.length === 0) {
+    return state;
+  }
+  const blockMap = new Map(state.categories.map((b) => [b.id, b]));
+  const visibleSet = new Set(orderedVisibleIds.filter((id) => blockMap.has(id)));
+  if (visibleSet.size === 0) return state;
+
+  const orderedVisibleBlocks = orderedVisibleIds
+    .map((id) => blockMap.get(id))
+    .filter(Boolean);
+
+  let cursor = 0;
+  const nextBlocks = state.categories.map((block) => {
+    if (!visibleSet.has(block.id)) return block;
+    const replacement = orderedVisibleBlocks[cursor];
+    cursor += 1;
+    return replacement || block;
+  });
+
+  return {
+    ...state,
+    categories: nextBlocks,
+  };
+}
+
 export function addItem(state, categoryId) {
-  const category = state.categories.find((c) => c.id === categoryId);
+  const category = state.categories.find(
+    (c) => c.id === categoryId && c.kind !== 'note'
+  );
   if (!category) return { state, itemId: null };
 
-  const item = buildDefaultItem(category.tag);
+  const item = buildDefaultItem(category.tag, state.settings);
   const nextState = {
     ...state,
     categories: state.categories.map((cat) =>
@@ -415,7 +724,7 @@ export function updateItem(state, categoryId, itemId, patch) {
   return {
     ...state,
     categories: state.categories.map((cat) => {
-      if (cat.id !== categoryId) return cat;
+      if (cat.id !== categoryId || cat.kind === 'note') return cat;
       return {
         ...cat,
         items: cat.items.map((item) => {
@@ -452,7 +761,7 @@ export function deleteItem(state, categoryId, itemId) {
   return {
     ...state,
     categories: state.categories.map((cat) =>
-      cat.id === categoryId
+      cat.id === categoryId && cat.kind !== 'note'
         ? { ...cat, items: cat.items.filter((it) => it.id !== itemId) }
         : cat
     ),
@@ -516,6 +825,7 @@ export function getDayStats(state, dateKey) {
   const byCategory = {};
 
   for (const cat of state.categories) {
+    if (cat.kind === 'note') continue;
     const catTotal = cat.items.length;
     let catCompleted = 0;
     for (const item of cat.items) {
@@ -540,6 +850,7 @@ export function hasActivityOnDate(state, dateKey) {
   const dayMap = state.logs?.[dateKey];
   if (!dayMap) return false;
   for (const cat of state.categories) {
+    if (cat.kind === 'note') continue;
     for (const item of cat.items) {
       if (dayMap[item.id]?.done) return true;
     }

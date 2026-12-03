@@ -34,8 +34,8 @@
         <svg class="gauge-svg" viewBox="0 0 220 124" width="220" height="124" aria-hidden="true">
           <defs>
             <linearGradient id="opal-arc-grad" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stop-color="#2dd4bf"/>
-              <stop offset="100%" stop-color="#6ee7b7"/>
+              <stop offset="0%" class="arc-stop-start"/>
+              <stop offset="100%" class="arc-stop-end"/>
             </linearGradient>
           </defs>
           <path d="M 22 108 A 88 88 0 0 1 198 108" class="gauge-track"/>
@@ -87,6 +87,10 @@
           <button id="btn-add-category" type="button" class="fab-menu-item" role="menuitem">
             <span id="add-category-icon" class="btn-icon"></span>
             <span>Kategori ekle</span>
+          </button>
+          <button id="btn-add-note-block" type="button" class="fab-menu-item" role="menuitem">
+            <span id="add-note-block-icon" class="btn-icon"></span>
+            <span>Not ekle</span>
           </button>
         </div>
 
@@ -201,31 +205,259 @@
     </div>
   </dialog>
 
-  <!-- Backup export/import modal -->
-  <dialog id="backup-dialog" class="modal" aria-labelledby="backup-dialog-title">
-    <div class="modal-card">
+  <!-- Standalone note block modal -->
+  <dialog id="standalone-note-dialog" class="modal" aria-labelledby="standalone-note-dialog-title">
+    <form id="standalone-note-form" method="dialog" class="modal-card">
       <div class="modal-head">
-        <div>
-          <h2 id="backup-dialog-title" class="modal-title">Veri yedekleme</h2>
-          <p class="modal-subtitle">Tüm kategoriler ve günlük kayıtlar cihazında saklanır.</p>
+        <h2 id="standalone-note-dialog-title" class="modal-title">Yeni not</h2>
+        <button id="btn-standalone-note-close" type="button" class="icon-btn" aria-label="Kapat"></button>
+      </div>
+
+      <div class="field-group">
+        <label class="field-label" for="standalone-note-title">Başlık (opsiyonel)</label>
+        <input
+          id="standalone-note-title"
+          class="field-input"
+          type="text"
+          placeholder="Örn. Haftalık hedef, Hatırlatma"
+        >
+      </div>
+
+      <div class="field-group">
+        <label class="field-label" for="standalone-note-content">Not</label>
+        <textarea
+          id="standalone-note-content"
+          class="note-textarea"
+          rows="5"
+          placeholder="Notunu buraya yaz..."
+          required
+        ></textarea>
+      </div>
+
+      <div class="field-group">
+        <span class="field-label">Görünürlük</span>
+        <div id="standalone-note-scope" class="segmented-control" role="radiogroup" aria-label="Not görünürlüğü">
+          <button type="button" class="seg-btn is-active" data-scope="global" role="radio" aria-checked="true">Her gün (kalıcı)</button>
+          <button type="button" class="seg-btn" data-scope="daily" role="radio" aria-checked="false">Sadece bu gün</button>
         </div>
-        <button id="btn-backup-close" type="button" class="icon-btn" aria-label="Kapat"></button>
       </div>
 
-      <div class="backup-actions">
-        <button id="btn-export-json" type="button" class="btn-secondary btn-full">
-          <span id="export-icon" class="btn-icon"></span>
-          <span>Yedeği indir (.json)</span>
-        </button>
+      <div class="modal-actions">
+        <button id="btn-standalone-note-cancel" type="button" class="btn-secondary">İptal</button>
+        <button id="btn-standalone-note-submit" type="submit" class="btn-primary">Ekle</button>
+      </div>
+    </form>
+  </dialog>
 
-        <label class="btn-secondary btn-full file-upload-label">
-          <span id="import-icon" class="btn-icon"></span>
-          <span>Yedekten geri yükle</span>
-          <input id="input-import-json" type="file" accept="application/json,.json" hidden>
-        </label>
+  <!-- Full Settings modal -->
+  <dialog id="settings-dialog" class="modal modal-settings" aria-labelledby="settings-dialog-title">
+    <div class="modal-card modal-settings-card">
+      <div class="settings-sticky-head">
+        <div class="modal-head">
+          <div>
+            <h2 id="settings-dialog-title" class="modal-title">Ayarlar</h2>
+            <p class="modal-subtitle">Görünüm, yerleşim ve davranış tercihleri anında uygulanır.</p>
+          </div>
+          <button id="btn-settings-close" type="button" class="icon-btn" aria-label="Ayarları kapat"></button>
+        </div>
+
+        <div class="settings-tabs" role="tablist" aria-label="Ayar kategorileri">
+          <button type="button" class="settings-tab is-active" data-tab="appearance" role="tab" aria-selected="true">Görünüm</button>
+          <button type="button" class="settings-tab" data-tab="display" role="tab" aria-selected="false">Ekran</button>
+          <button type="button" class="settings-tab" data-tab="behavior" role="tab" aria-selected="false">Davranış</button>
+          <button type="button" class="settings-tab" data-tab="data" role="tab" aria-selected="false">Veri</button>
+        </div>
       </div>
 
-      <p id="backup-status" class="backup-status" role="status"></p>
+      <div class="settings-body">
+        <!-- Appearance tab -->
+        <div class="settings-panel" data-panel="appearance">
+          <div class="field-group">
+            <span class="field-label">Tema</span>
+            <div id="settings-themes" class="theme-grid"></div>
+          </div>
+
+          <div class="field-group">
+            <span class="field-label">Vurgu rengi</span>
+            <div id="settings-accents" class="accent-row"></div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-title">Üst atmosfer ışığı</span>
+              <span class="setting-desc">Üst kısımdaki yumuşak renk geçişini gösterir.</span>
+            </div>
+            <button id="set-ambient-glow" type="button" class="switch" role="switch" aria-checked="true" aria-label="Üst atmosfer ışığı"></button>
+          </div>
+
+          <div class="field-group">
+            <span class="field-label">Köşe yuvarlaklığı</span>
+            <div id="set-radius" class="segmented-control" role="radiogroup" aria-label="Köşe yuvarlaklığı">
+              <button type="button" class="seg-btn" data-value="sharp">Keskin</button>
+              <button type="button" class="seg-btn" data-value="normal">Normal</button>
+              <button type="button" class="seg-btn" data-value="soft">Yumuşak</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <span class="field-label">Görünüm yoğunluğu</span>
+            <div id="set-density" class="segmented-control" role="radiogroup" aria-label="Görünüm yoğunluğu">
+              <button type="button" class="seg-btn" data-value="compact">Sıkı</button>
+              <button type="button" class="seg-btn" data-value="normal">Normal</button>
+              <button type="button" class="seg-btn" data-value="spacious">Geniş</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <span class="field-label">Yazı boyutu</span>
+            <div id="set-font-size" class="segmented-control" role="radiogroup" aria-label="Yazı boyutu">
+              <button type="button" class="seg-btn" data-value="sm">Küçük</button>
+              <button type="button" class="seg-btn" data-value="normal">Normal</button>
+              <button type="button" class="seg-btn" data-value="lg">Büyük</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Display tab -->
+        <div class="settings-panel hidden" data-panel="display">
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-title">Günlük Skor yayı</span>
+              <span class="setting-desc">Üstteki yarı dairesel ilerleme göstergesi.</span>
+            </div>
+            <button id="set-show-score" type="button" class="switch" role="switch" aria-checked="true" aria-label="Günlük Skor yayı"></button>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-title">Kategori özet hapları</span>
+              <span class="setting-desc">Skorun altındaki hızlı kategori çipleri.</span>
+            </div>
+            <button id="set-show-pills" type="button" class="switch" role="switch" aria-checked="true" aria-label="Kategori özet hapları"></button>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-title">7 günlük hafta şeridi</span>
+              <span class="setting-desc">Haftalık hızlı gün seçici çubuğu.</span>
+            </div>
+            <button id="set-show-week" type="button" class="switch" role="switch" aria-checked="true" aria-label="7 günlük hafta şeridi"></button>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-title">Kart içi ilerleme çubuğu</span>
+              <span class="setting-desc">Her kategorinin altındaki ince dolum çizgisi.</span>
+            </div>
+            <button id="set-show-meters" type="button" class="switch" role="switch" aria-checked="true" aria-label="Kart içi ilerleme çubuğu"></button>
+          </div>
+
+          <div class="field-group">
+            <span class="field-label">Satır içi not önizlemesi</span>
+            <div id="set-note-preview" class="segmented-control" role="radiogroup" aria-label="Satır içi not önizlemesi">
+              <button type="button" class="seg-btn" data-value="0">Gizle</button>
+              <button type="button" class="seg-btn" data-value="1">1 satır</button>
+              <button type="button" class="seg-btn" data-value="2">2 satır</button>
+              <button type="button" class="seg-btn" data-value="full">Tam</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Behavior tab -->
+        <div class="settings-panel hidden" data-panel="behavior">
+          <div class="field-group">
+            <span class="field-label">Açılışta kategoriler</span>
+            <div id="set-initial-expand" class="segmented-control" role="radiogroup" aria-label="Açılışta kategoriler">
+              <button type="button" class="seg-btn" data-value="first">İlki</button>
+              <button type="button" class="seg-btn" data-value="all">Hepsi</button>
+              <button type="button" class="seg-btn" data-value="none">Kapalı</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <span class="field-label">Hafta başlangıcı</span>
+            <div id="set-week-start" class="segmented-control" role="radiogroup" aria-label="Hafta başlangıcı">
+              <button type="button" class="seg-btn" data-value="monday">Pazartesi</button>
+              <button type="button" class="seg-btn" data-value="sunday">Pazar</button>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-title">Spor varsayılan set × tekrar</span>
+              <span class="setting-desc">Yeni eklenen egzersizlerde başlangıç değeri.</span>
+            </div>
+            <div class="set-rep-group">
+              <input id="set-default-sets" class="num-input" type="number" inputmode="numeric" min="0" max="999" value="3" aria-label="Varsayılan set">
+              <span class="set-rep-sep">×</span>
+              <input id="set-default-reps" class="num-input" type="number" inputmode="numeric" min="0" max="999" value="5" aria-label="Varsayılan tekrar">
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-title">Odak varsayılan süre</span>
+              <span class="setting-desc">Yeni Odak maddelerinde başlangıç dakika değeri.</span>
+            </div>
+            <div class="duration-group">
+              <input id="set-default-minutes" class="num-input" type="number" inputmode="numeric" min="0" max="999" value="30" aria-label="Varsayılan dakika">
+              <span class="set-rep-sep">dk</span>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-title">Sürükle-bırak sıralama</span>
+              <span class="setting-desc">Kategori ve notları tutamaktan sürükleyerek sırala.</span>
+            </div>
+            <button id="set-drag-enabled" type="button" class="switch" role="switch" aria-checked="true" aria-label="Sürükle-bırak sıralama"></button>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-title">Silme onayı sor</span>
+              <span class="setting-desc">Dolu kategori veya not silerken onay iste.</span>
+            </div>
+            <button id="set-confirm-delete" type="button" class="switch" role="switch" aria-checked="true" aria-label="Silme onayı sor"></button>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-title">Animasyonları azalt</span>
+              <span class="setting-desc">Geçiş ve açılma animasyonlarını kapat.</span>
+            </div>
+            <button id="set-reduced-motion" type="button" class="switch" role="switch" aria-checked="false" aria-label="Animasyonları azalt"></button>
+          </div>
+        </div>
+
+        <!-- Data tab -->
+        <div class="settings-panel hidden" data-panel="data">
+          <div class="field-group">
+            <label class="field-label" for="set-start-date">Kuruluş günü</label>
+            <input id="set-start-date" class="field-input tabular" type="date">
+          </div>
+
+          <div class="backup-actions">
+            <button id="btn-export-json" type="button" class="btn-secondary btn-full">
+              <span id="export-icon" class="btn-icon"></span>
+              <span>Yedeği indir (.json)</span>
+            </button>
+
+            <label class="btn-secondary btn-full file-upload-label">
+              <span id="import-icon" class="btn-icon"></span>
+              <span>Yedekten geri yükle</span>
+              <input id="input-import-json" type="file" accept="application/json,.json" hidden>
+            </label>
+
+            <button id="btn-reset-settings" type="button" class="btn-secondary btn-danger-ghost btn-full">
+              <span id="reset-settings-icon" class="btn-icon"></span>
+              <span>Ayarları varsayılana sıfırla</span>
+            </button>
+          </div>
+
+          <p id="backup-status" class="backup-status" role="status"></p>
+        </div>
+      </div>
     </div>
   </dialog>
 

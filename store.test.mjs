@@ -2,13 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  DEFAULT_SETTINGS,
   STORAGE_KEY,
   addCategory,
   addDays,
   addItem,
+  addNoteBlock,
   adjustItemCount,
   createCategoryWithOptions,
   deleteCategory,
+  deleteNoteBlock,
   diffDays,
   exportStateJson,
   getDayStats,
@@ -18,13 +21,19 @@ import {
   getWeekDates,
   hasActivityOnDate,
   importStateJson,
+  isBlockVisibleOnDate,
   loadState,
+  reorderBlocks,
+  resetSettings,
   saveState,
   setCategoryTag,
+  setStartDate,
   toDateKey,
   toggleItemDone,
   updateCategoryName,
   updateItem,
+  updateNoteBlock,
+  updateSettings,
 } from './store.js';
 
 function createMemoryStorage() {
@@ -201,4 +210,109 @@ test('createCategoryWithOptions creates configured category with or without firs
   assert.equal(careCat.name, 'Akşam Rutini');
   assert.equal(careCat.tag, 'bakim');
   assert.equal(careCat.items.length, 0);
+});
+
+test('settings update, defaults apply to new items, and resetSettings restores defaults', () => {
+  const storage = createMemoryStorage();
+  let state = loadState(storage, '2026-12-03');
+  assert.equal(state.settings.theme, 'opal');
+
+  state = updateSettings(state, {
+    theme: 'paper',
+    accent: 'amber',
+    weekStart: 'sunday',
+    defaultSportSets: 4,
+    defaultSportReps: 10,
+    defaultFocusMinutes: 45,
+    showScore: false,
+  });
+  saveState(storage, state);
+
+  const reloaded = loadState(storage, '2026-12-03');
+  assert.equal(reloaded.settings.theme, 'paper');
+  assert.equal(reloaded.settings.weekStart, 'sunday');
+  assert.equal(reloaded.settings.showScore, false);
+
+  const sundayWeek = getWeekDates('2026-12-03', 'sunday'); // Thu Dec 3 -> Sun Nov 29..Sat Dec 5
+  assert.equal(sundayWeek[0], '2026-11-29');
+  assert.equal(sundayWeek[6], '2026-12-05');
+
+  const addedCat = addCategory(reloaded);
+  const sportState = setCategoryTag(addedCat.state, addedCat.categoryId, 'spor');
+  const sportItem = sportState.categories.find((c) => c.id === addedCat.categoryId).items[0];
+  assert.equal(sportItem.sets, 4);
+  assert.equal(sportItem.reps, 10);
+
+  const reset = resetSettings(sportState);
+  assert.deepEqual(reset.settings, DEFAULT_SETTINGS);
+
+  const shifted = setStartDate(reset, '2026-12-01');
+  assert.equal(shifted.startDate, '2026-12-01');
+});
+
+test('standalone note blocks support global/daily visibility, exclude from score, and reorder safely', () => {
+  const storage = createMemoryStorage();
+  let state = loadState(storage, '2026-12-03');
+  const initialStats = getDayStats(state, '2026-12-03');
+
+  const globalAdd = addNoteBlock(state, {
+    title: 'Haftalık Hedef',
+    content: 'Günde 2.5L su iç.',
+    scope: 'global',
+  });
+  state = globalAdd.state;
+
+  const dailyAdd = addNoteBlock(state, {
+    title: 'Bugün',
+    content: 'Kargo gelecek.',
+    scope: 'daily',
+    dateKey: '2026-12-03',
+  });
+  state = dailyAdd.state;
+
+  const otherDayAdd = addNoteBlock(state, {
+    title: 'Yarın',
+    content: 'Randevu 14:00',
+    scope: 'daily',
+    dateKey: '2026-12-04',
+  });
+  state = otherDayAdd.state;
+
+  // Standalone notes never inflate daily task totals
+  assert.deepEqual(getDayStats(state, '2026-12-03'), initialStats);
+
+  // Visibility filtering
+  const visibleDec3 = state.categories
+    .filter((b) => isBlockVisibleOnDate(b, '2026-12-03'))
+    .map((b) => b.id);
+  assert.equal(visibleDec3.includes(globalAdd.noteId), true);
+  assert.equal(visibleDec3.includes(dailyAdd.noteId), true);
+  assert.equal(visibleDec3.includes(otherDayAdd.noteId), false);
+
+  // Reordering Dec 3 visible blocks puts global note between the 2 seed categories
+  // while preserving hidden Dec 4 daily note intact!
+  const reorderedIds = [
+    'seed_workout',
+    globalAdd.noteId,
+    'seed_care',
+    dailyAdd.noteId,
+  ];
+  state = reorderBlocks(state, reorderedIds);
+  assert.equal(state.categories[1].id, globalAdd.noteId);
+  assert.equal(
+    state.categories.some((b) => b.id === otherDayAdd.noteId),
+    true
+  );
+
+  // Update & delete note block
+  state = updateNoteBlock(state, globalAdd.noteId, { content: 'Günde 3L su iç.' });
+  assert.equal(
+    state.categories.find((b) => b.id === globalAdd.noteId).content,
+    'Günde 3L su iç.'
+  );
+  state = deleteNoteBlock(state, dailyAdd.noteId);
+  assert.equal(
+    state.categories.some((b) => b.id === dailyAdd.noteId),
+    false
+  );
 });

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dailydoings-v5';
+const CACHE_NAME = 'dailydoings-v6';
 
 const ASSETS = [
   './',
@@ -7,6 +7,7 @@ const ASSETS = [
   './app.js',
   './store.js',
   './icons.js',
+  './drag.js',
   './manifest.webmanifest',
   './icons/icon.svg',
   './icons/icon-192.png',

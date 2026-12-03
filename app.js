@@ -1,14 +1,20 @@
+import { attachVerticalDragReorder } from './drag.js';
 import { icons } from './icons.js';
 import {
+  ACCENTS,
+  DAYS_SHORT_SUN_TR,
   DAYS_SHORT_TR,
   MONTHS_TR,
   TAGS,
+  THEMES,
   addDays,
   addItem,
+  addNoteBlock,
   adjustItemCount,
   createCategoryWithOptions,
   deleteCategory,
   deleteItem,
+  deleteNoteBlock,
   diffDays,
   exportStateJson,
   formatShortTurkishDate,
@@ -20,31 +26,47 @@ import {
   getWeekDates,
   hasActivityOnDate,
   importStateJson,
+  isBlockVisibleOnDate,
   loadState,
   parseDateKey,
+  reorderBlocks,
+  resetSettings,
   saveState,
   setCategoryTag,
+  setStartDate,
   toDateKey,
   toggleItemDone,
   updateCategoryName,
   updateItem,
+  updateNoteBlock,
+  updateSettings,
 } from './store.js';
 
 let todayKey = toDateKey();
 let selectedDateKey = todayKey;
 let state = loadState(window.localStorage, todayKey);
 
+function computeInitialExpanded(currentState) {
+  const mode = currentState.settings?.initialExpand || 'first';
+  const cats = currentState.categories.filter((b) => b.kind !== 'note');
+  if (mode === 'all') return new Set(cats.map((c) => c.id));
+  if (mode === 'none') return new Set();
+  return cats.length > 0 ? new Set([cats[0].id]) : new Set();
+}
+
 // UI-only state
-const expandedCategories = new Set(
-  state.categories.length > 0 ? [state.categories[0].id] : []
-);
+const expandedCategories = computeInitialExpanded(state);
 const openTagPickers = new Set();
 let fabMenuOpen = false;
 let calendarCursor = parseDateKey(selectedDateKey);
 let activeNoteTarget = null; // { categoryId, itemId }
+let activeStandaloneNoteId = null; // null = create mode, string = edit mode
+let standaloneNoteScope = 'global';
 let modalSelectedTag = 'genel';
+let activeSettingsTab = 'appearance';
 
 // DOM refs
+const themeColorMetaEl = document.querySelector('meta[name="theme-color"]');
 const btnPrevDayEl = document.getElementById('btn-prev-day');
 const btnNextDayEl = document.getElementById('btn-next-day');
 const btnDateTriggerEl = document.getElementById('btn-date-trigger');
@@ -55,6 +77,10 @@ const todayBtnIconEl = document.getElementById('today-btn-icon');
 const btnCalendarEl = document.getElementById('btn-calendar');
 const calendarBtnIconEl = document.getElementById('calendar-btn-icon');
 const btnBackupEl = document.getElementById('btn-backup');
+
+const heroScoreEl = document.querySelector('.hero-score');
+const gaugeWrapEl = document.querySelector('.gauge-wrap');
+const weekBarEl = document.querySelector('.week-bar');
 const btnPrevWeekEl = document.getElementById('btn-prev-week');
 const btnNextWeekEl = document.getElementById('btn-next-week');
 const weekStripEl = document.getElementById('week-strip');
@@ -70,8 +96,10 @@ const fabMenuEl = document.getElementById('fab-menu');
 const btnFabEl = document.getElementById('btn-fab');
 const btnAddCategoryEl = document.getElementById('btn-add-category');
 const addCategoryIconEl = document.getElementById('add-category-icon');
+const btnAddNoteBlockEl = document.getElementById('btn-add-note-block');
+const addNoteBlockIconEl = document.getElementById('add-note-block-icon');
 
-// Note dialog
+// Item Note dialog
 const noteDialogEl = document.getElementById('note-dialog');
 const noteFormEl = document.getElementById('note-form');
 const noteDialogSubtitleEl = document.getElementById('note-dialog-subtitle');
@@ -107,13 +135,46 @@ const catFocusFieldsEl = document.getElementById('cat-focus-fields');
 const catFirstMinutesEl = document.getElementById('cat-first-minutes');
 const catFirstNoteEl = document.getElementById('cat-first-note');
 
-// Backup dialog
-const backupDialogEl = document.getElementById('backup-dialog');
-const btnBackupCloseEl = document.getElementById('btn-backup-close');
+// Standalone Note dialog
+const standaloneNoteDialogEl = document.getElementById('standalone-note-dialog');
+const standaloneNoteFormEl = document.getElementById('standalone-note-form');
+const standaloneNoteDialogTitleEl = document.getElementById('standalone-note-dialog-title');
+const btnStandaloneNoteCloseEl = document.getElementById('btn-standalone-note-close');
+const btnStandaloneNoteCancelEl = document.getElementById('btn-standalone-note-cancel');
+const standaloneNoteTitleEl = document.getElementById('standalone-note-title');
+const standaloneNoteContentEl = document.getElementById('standalone-note-content');
+const standaloneNoteScopeEl = document.getElementById('standalone-note-scope');
+const btnStandaloneNoteSubmitEl = document.getElementById('btn-standalone-note-submit');
+
+// Settings dialog
+const settingsDialogEl = document.getElementById('settings-dialog');
+const btnSettingsCloseEl = document.getElementById('btn-settings-close');
+const settingsThemesEl = document.getElementById('settings-themes');
+const settingsAccentsEl = document.getElementById('settings-accents');
+const setAmbientGlowEl = document.getElementById('set-ambient-glow');
+const setRadiusEl = document.getElementById('set-radius');
+const setDensityEl = document.getElementById('set-density');
+const setFontSizeEl = document.getElementById('set-font-size');
+const setShowScoreEl = document.getElementById('set-show-score');
+const setShowPillsEl = document.getElementById('set-show-pills');
+const setShowWeekEl = document.getElementById('set-show-week');
+const setShowMetersEl = document.getElementById('set-show-meters');
+const setNotePreviewEl = document.getElementById('set-note-preview');
+const setInitialExpandEl = document.getElementById('set-initial-expand');
+const setWeekStartEl = document.getElementById('set-week-start');
+const setDefaultSetsEl = document.getElementById('set-default-sets');
+const setDefaultRepsEl = document.getElementById('set-default-reps');
+const setDefaultMinutesEl = document.getElementById('set-default-minutes');
+const setDragEnabledEl = document.getElementById('set-drag-enabled');
+const setConfirmDeleteEl = document.getElementById('set-confirm-delete');
+const setReducedMotionEl = document.getElementById('set-reduced-motion');
+const setStartDateEl = document.getElementById('set-start-date');
 const btnExportJsonEl = document.getElementById('btn-export-json');
 const exportIconEl = document.getElementById('export-icon');
 const importIconEl = document.getElementById('import-icon');
 const inputImportJsonEl = document.getElementById('input-import-json');
+const btnResetSettingsEl = document.getElementById('btn-reset-settings');
+const resetSettingsIconEl = document.getElementById('reset-settings-icon');
 const backupStatusEl = document.getElementById('backup-status');
 
 function initStaticIcons() {
@@ -125,25 +186,57 @@ function initStaticIcons() {
   btnPrevWeekEl.innerHTML = icons.chevronLeft(16);
   btnNextWeekEl.innerHTML = icons.chevronRight(16);
   addCategoryIconEl.innerHTML = icons.folderPlus(17);
+  addNoteBlockIconEl.innerHTML = icons.fileText(17);
   btnFabEl.innerHTML = icons.plus(22);
 
   btnNoteCloseEl.innerHTML = icons.x(16);
   btnCategoryCloseEl.innerHTML = icons.x(16);
+  btnStandaloneNoteCloseEl.innerHTML = icons.x(16);
   btnPrevMonthEl.innerHTML = icons.chevronLeft(16);
   btnNextMonthEl.innerHTML = icons.chevronRight(16);
   btnCalendarCloseEl.innerHTML = icons.x(16);
-  btnBackupCloseEl.innerHTML = icons.x(16);
+  btnSettingsCloseEl.innerHTML = icons.x(16);
   exportIconEl.innerHTML = icons.download(16);
   importIconEl.innerHTML = icons.upload(16);
-
-  calendarWeekdaysEl.innerHTML = DAYS_SHORT_TR.map(
-    (day) => `<span>${day}</span>`
-  ).join('');
+  resetSettingsIconEl.innerHTML = icons.rotateCcw(15);
 }
 
 function commitState(nextState) {
   state = nextState;
   saveState(window.localStorage, state);
+}
+
+function applySettingsToDom(settings = state.settings) {
+  const root = document.documentElement;
+  root.dataset.theme = settings.theme;
+  root.dataset.accent = settings.accent;
+  root.dataset.glow = settings.ambientGlow ? 'on' : 'off';
+  root.dataset.radius = settings.radius;
+  root.dataset.density = settings.density;
+  root.dataset.fontSize = settings.fontSize;
+  root.dataset.meters = settings.showCardMeters ? 'on' : 'off';
+  root.dataset.drag = settings.dragEnabled ? 'on' : 'off';
+  root.dataset.motion = settings.reducedMotion ? 'reduced' : 'normal';
+  root.dataset.notePreview = settings.notePreviewLines;
+
+  const themeObj = THEMES.find((t) => t.id === settings.theme) || THEMES[0];
+  if (themeColorMetaEl) {
+    themeColorMetaEl.setAttribute('content', themeObj.themeColor);
+  }
+
+  gaugeWrapEl.classList.toggle('hidden', !settings.showScore);
+  categoryPillsEl.classList.toggle('hidden', !settings.showCategoryPills);
+  heroScoreEl.classList.toggle(
+    'hidden',
+    !settings.showScore && !settings.showCategoryPills
+  );
+  weekBarEl.classList.toggle('hidden', !settings.showWeekStrip);
+
+  const dayNames =
+    settings.weekStart === 'sunday' ? DAYS_SHORT_SUN_TR : DAYS_SHORT_TR;
+  calendarWeekdaysEl.innerHTML = dayNames
+    .map((day) => `<span>${day}</span>`)
+    .join('');
 }
 
 function formatDayCounter(startKey, targetKey) {
@@ -177,7 +270,9 @@ function renderHeaderMeta() {
 }
 
 function renderWeekStrip() {
-  const weekDates = getWeekDates(selectedDateKey);
+  const weekStart = state.settings?.weekStart || 'monday';
+  const weekDates = getWeekDates(selectedDateKey, weekStart);
+  const dayNames = weekStart === 'sunday' ? DAYS_SHORT_SUN_TR : DAYS_SHORT_TR;
   weekStripEl.innerHTML = '';
 
   weekDates.forEach((dateKey, idx) => {
@@ -196,7 +291,7 @@ function renderWeekStrip() {
 
     const label = document.createElement('span');
     label.className = 'day-pill-label';
-    label.textContent = DAYS_SHORT_TR[idx];
+    label.textContent = dayNames[idx];
 
     const num = document.createElement('span');
     num.className = 'day-pill-num';
@@ -236,9 +331,10 @@ function renderProgress() {
 
 function renderCategoryPills(stats) {
   categoryPillsEl.innerHTML = '';
-  for (const category of state.categories) {
-    const tagMeta = getTagMeta(category.tag);
-    const catStat = stats.byCategory[category.id] || { total: 0, completed: 0 };
+  for (const block of state.categories) {
+    if (block.kind === 'note') continue;
+    const tagMeta = getTagMeta(block.tag);
+    const catStat = stats.byCategory[block.id] || { total: 0, completed: 0 };
     const isComplete = catStat.total > 0 && catStat.completed === catStat.total;
 
     const btn = document.createElement('button');
@@ -260,14 +356,14 @@ function renderCategoryPills(stats) {
 
     const label = document.createElement('span');
     label.className = 'cat-pill-label';
-    label.textContent = category.name.trim() || tagMeta?.label || 'Kategori';
+    label.textContent = block.name.trim() || tagMeta?.label || 'Kategori';
 
     btn.append(badge, label);
     btn.addEventListener('click', () => {
-      expandedCategories.add(category.id);
+      expandedCategories.add(block.id);
       renderAll();
       const card = categoriesListEl.querySelector(
-        `[data-category-id="${category.id}"]`
+        `[data-block-id="${block.id}"]`
       );
       card?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     });
@@ -334,7 +430,6 @@ function buildItemRow(category, item, tagMeta) {
   const mainRow = document.createElement('div');
   mainRow.className = 'item-main';
 
-  // Check toggle
   const checkBtn = document.createElement('button');
   checkBtn.type = 'button';
   checkBtn.className = 'check-btn';
@@ -349,7 +444,6 @@ function buildItemRow(category, item, tagMeta) {
     renderAll();
   });
 
-  // Inline item name input
   const nameInput = document.createElement('input');
   nameInput.type = 'text';
   nameInput.className = 'item-name-input';
@@ -362,7 +456,6 @@ function buildItemRow(category, item, tagMeta) {
     );
   });
 
-  // Description popup button
   const noteBtn = document.createElement('button');
   noteBtn.type = 'button';
   noteBtn.className = 'note-btn';
@@ -499,168 +592,259 @@ function buildItemRow(category, item, tagMeta) {
   return row;
 }
 
+function buildDragHandle() {
+  const handle = document.createElement('button');
+  handle.type = 'button';
+  handle.className = 'drag-handle';
+  handle.setAttribute('aria-label', 'Sürükleyerek sırala');
+  handle.innerHTML = icons.grip(15);
+  return handle;
+}
+
+function buildNoteCard(noteBlock) {
+  const card = document.createElement('article');
+  card.className = 'note-card block-card';
+  card.dataset.blockId = noteBlock.id;
+
+  const head = document.createElement('div');
+  head.className = 'note-card-head';
+
+  const handle = buildDragHandle();
+
+  const iconWrap = document.createElement('span');
+  iconWrap.className = 'note-card-icon';
+  iconWrap.innerHTML = icons.fileText(15);
+
+  const titleEl = document.createElement('span');
+  titleEl.className = 'note-card-title';
+  titleEl.textContent = noteBlock.title || 'Not';
+
+  head.append(handle, iconWrap, titleEl);
+
+  if (noteBlock.scope === 'daily') {
+    const scopePill = document.createElement('span');
+    scopePill.className = 'note-scope-pill';
+    scopePill.textContent = 'Bugüne özel';
+    head.appendChild(scopePill);
+  }
+
+  const editBtn = document.createElement('button');
+  editBtn.type = 'button';
+  editBtn.className = 'note-btn';
+  editBtn.setAttribute('aria-label', 'Notu düzenle');
+  editBtn.innerHTML = icons.note(15);
+  editBtn.addEventListener('click', () => {
+    openStandaloneNoteModal(noteBlock.id);
+  });
+
+  const delBtn = document.createElement('button');
+  delBtn.type = 'button';
+  delBtn.className = 'item-delete-btn';
+  delBtn.setAttribute('aria-label', 'Notu sil');
+  delBtn.innerHTML = icons.trash(14);
+  delBtn.addEventListener('click', () => {
+    const shouldConfirm = state.settings?.confirmDelete ?? true;
+    if (
+      shouldConfirm &&
+      !window.confirm(
+        `"${noteBlock.title || 'Bu not'}" silinsin mi?`
+      )
+    ) {
+      return;
+    }
+    commitState(deleteNoteBlock(state, noteBlock.id));
+    renderAll();
+  });
+
+  head.append(editBtn, delBtn);
+
+  const bodyBtn = document.createElement('button');
+  bodyBtn.type = 'button';
+  bodyBtn.className = 'note-card-body';
+  bodyBtn.textContent = noteBlock.content;
+  bodyBtn.addEventListener('click', () => {
+    openStandaloneNoteModal(noteBlock.id);
+  });
+
+  card.append(head, bodyBtn);
+  return card;
+}
+
+function buildCategoryCard(category, stats) {
+  const tagMeta = getTagMeta(category.tag);
+  const isExpanded = expandedCategories.has(category.id);
+  const showTagPicker =
+    category.tag === null || openTagPickers.has(category.id);
+  const catStat = stats.byCategory[category.id] || { total: 0, completed: 0 };
+
+  const card = document.createElement('article');
+  card.className = 'category-card block-card';
+  if (isExpanded) card.classList.add('is-expanded');
+  card.dataset.blockId = category.id;
+  card.dataset.categoryId = category.id;
+
+  const headerWrap = document.createElement('div');
+  headerWrap.className = 'category-header-wrap';
+
+  const header = document.createElement('div');
+  header.className = 'category-header';
+
+  const handle = buildDragHandle();
+
+  const dot = document.createElement('span');
+  dot.className = 'tag-dot';
+  dot.style.background = tagMeta ? tagMeta.dot : 'var(--text-muted)';
+
+  const titleInput = document.createElement('input');
+  titleInput.type = 'text';
+  titleInput.className = 'category-title-input';
+  titleInput.value = category.name;
+  titleInput.placeholder = 'Kategori adı';
+  titleInput.setAttribute('aria-label', 'Kategori adı');
+  titleInput.addEventListener('input', (e) => {
+    commitState(updateCategoryName(state, category.id, e.target.value));
+    renderCategoryPills(getDayStats(state, selectedDateKey));
+  });
+
+  const tagChip = document.createElement('button');
+  tagChip.type = 'button';
+  tagChip.className = 'tag-chip-btn';
+  if (!tagMeta) tagChip.classList.add('is-unset');
+  tagChip.innerHTML = `${icons.tag(12)}<span>${tagMeta ? tagMeta.label : 'Etiket seç'}</span>`;
+  tagChip.addEventListener('click', () => {
+    if (openTagPickers.has(category.id)) {
+      openTagPickers.delete(category.id);
+    } else {
+      openTagPickers.add(category.id);
+      expandedCategories.add(category.id);
+    }
+    renderAll();
+  });
+
+  const isComplete = catStat.total > 0 && catStat.completed === catStat.total;
+  const countEl = document.createElement('span');
+  countEl.className = 'category-count tabular';
+  if (isComplete) countEl.classList.add('is-complete');
+  countEl.textContent = `${catStat.completed}/${catStat.total}`;
+
+  const chevronBtn = document.createElement('button');
+  chevronBtn.type = 'button';
+  chevronBtn.className = 'chevron-btn';
+  chevronBtn.setAttribute('aria-expanded', String(isExpanded));
+  chevronBtn.setAttribute('aria-label', 'Kategoriyi aç veya kapat');
+  chevronBtn.innerHTML = icons.chevronDown(16);
+  chevronBtn.addEventListener('click', () => {
+    toggleCategoryExpand(category.id);
+  });
+
+  headerWrap.addEventListener('click', (e) => {
+    if (e.target.closest('input, button')) return;
+    toggleCategoryExpand(category.id);
+  });
+
+  header.append(handle, dot, titleInput, tagChip, countEl, chevronBtn);
+
+  const meter = document.createElement('div');
+  meter.className = 'category-meter';
+  const meterFill = document.createElement('div');
+  meterFill.className = 'category-meter-fill';
+  const catPct =
+    catStat.total > 0
+      ? Math.round((catStat.completed / catStat.total) * 100)
+      : 0;
+  meterFill.style.width = `${catPct}%`;
+  meter.appendChild(meterFill);
+
+  headerWrap.append(header, meter);
+
+  const bodyWrap = document.createElement('div');
+  bodyWrap.className = 'category-body-wrap';
+
+  const bodyInner = document.createElement('div');
+  bodyInner.className = 'category-body-inner';
+
+  const body = document.createElement('div');
+  body.className = 'category-body';
+
+  if (showTagPicker) {
+    body.appendChild(buildTagPicker(category));
+  }
+
+  const itemsList = document.createElement('div');
+  itemsList.className = 'items-list';
+  for (const item of category.items) {
+    itemsList.appendChild(buildItemRow(category, item, tagMeta));
+  }
+  if (category.items.length > 0) {
+    body.appendChild(itemsList);
+  }
+
+  const footer = document.createElement('div');
+  footer.className = 'category-footer';
+
+  const addItemBtn = document.createElement('button');
+  addItemBtn.type = 'button';
+  addItemBtn.className = 'add-item-btn';
+  const addLabel = tagMeta?.mode === 'exercise' ? 'Egzersiz ekle' : 'Madde ekle';
+  addItemBtn.innerHTML = `${icons.plus(15)}<span>${addLabel}</span>`;
+  addItemBtn.addEventListener('click', () => {
+    const result = addItem(state, category.id);
+    commitState(result.state);
+    expandedCategories.add(category.id);
+    renderAll();
+    if (result.itemId) {
+      const input = categoriesListEl.querySelector(
+        `[data-item-id="${result.itemId}"] .item-name-input`
+      );
+      input?.focus();
+    }
+  });
+
+  const deleteCatBtn = document.createElement('button');
+  deleteCatBtn.type = 'button';
+  deleteCatBtn.className = 'delete-cat-btn';
+  deleteCatBtn.innerHTML = `${icons.trash(14)}<span>Sil</span>`;
+  deleteCatBtn.addEventListener('click', () => {
+    const hasContent =
+      category.name.trim().length > 0 || category.items.length > 0;
+    const shouldConfirm = state.settings?.confirmDelete ?? true;
+    if (
+      shouldConfirm &&
+      hasContent &&
+      !window.confirm(
+        `"${category.name.trim() || 'Bu kategori'}" ve içindeki maddeler silinsin mi?`
+      )
+    ) {
+      return;
+    }
+    expandedCategories.delete(category.id);
+    openTagPickers.delete(category.id);
+    commitState(deleteCategory(state, category.id));
+    renderAll();
+  });
+
+  footer.append(addItemBtn, deleteCatBtn);
+  body.appendChild(footer);
+
+  bodyInner.appendChild(body);
+  bodyWrap.appendChild(bodyInner);
+  card.append(headerWrap, bodyWrap);
+  return card;
+}
+
 function renderCategories(stats) {
   categoriesListEl.innerHTML = '';
-  const hasCategories = state.categories.length > 0;
-  emptyStateEl.classList.toggle('hidden', hasCategories);
+  const visibleBlocks = state.categories.filter((b) =>
+    isBlockVisibleOnDate(b, selectedDateKey)
+  );
+  emptyStateEl.classList.toggle('hidden', visibleBlocks.length > 0);
 
-  for (const category of state.categories) {
-    const tagMeta = getTagMeta(category.tag);
-    const isExpanded = expandedCategories.has(category.id);
-    const showTagPicker =
-      category.tag === null || openTagPickers.has(category.id);
-    const catStat = stats.byCategory[category.id] || { total: 0, completed: 0 };
-
-    const card = document.createElement('article');
-    card.className = 'category-card';
-    if (isExpanded) card.classList.add('is-expanded');
-    card.dataset.categoryId = category.id;
-
-    // Header + meter bar
-    const headerWrap = document.createElement('div');
-    headerWrap.className = 'category-header-wrap';
-
-    const header = document.createElement('div');
-    header.className = 'category-header';
-
-    const dot = document.createElement('span');
-    dot.className = 'tag-dot';
-    dot.style.background = tagMeta ? tagMeta.dot : 'var(--text-muted)';
-
-    const titleInput = document.createElement('input');
-    titleInput.type = 'text';
-    titleInput.className = 'category-title-input';
-    titleInput.value = category.name;
-    titleInput.placeholder = 'Kategori adı';
-    titleInput.setAttribute('aria-label', 'Kategori adı');
-    titleInput.addEventListener('input', (e) => {
-      commitState(updateCategoryName(state, category.id, e.target.value));
-    });
-
-    const tagChip = document.createElement('button');
-    tagChip.type = 'button';
-    tagChip.className = 'tag-chip-btn';
-    if (!tagMeta) tagChip.classList.add('is-unset');
-    tagChip.innerHTML = `${icons.tag(12)}<span>${tagMeta ? tagMeta.label : 'Etiket seç'}</span>`;
-    tagChip.addEventListener('click', () => {
-      if (openTagPickers.has(category.id)) {
-        openTagPickers.delete(category.id);
-      } else {
-        openTagPickers.add(category.id);
-        expandedCategories.add(category.id);
-      }
-      renderAll();
-    });
-
-    const isComplete = catStat.total > 0 && catStat.completed === catStat.total;
-    const countEl = document.createElement('span');
-    countEl.className = 'category-count tabular';
-    if (isComplete) countEl.classList.add('is-complete');
-    countEl.textContent = `${catStat.completed}/${catStat.total}`;
-
-    const chevronBtn = document.createElement('button');
-    chevronBtn.type = 'button';
-    chevronBtn.className = 'chevron-btn';
-    chevronBtn.setAttribute('aria-expanded', String(isExpanded));
-    chevronBtn.setAttribute('aria-label', 'Kategoriyi aç veya kapat');
-    chevronBtn.innerHTML = icons.chevronDown(16);
-    chevronBtn.addEventListener('click', () => {
-      toggleCategoryExpand(category.id);
-    });
-
-    headerWrap.addEventListener('click', (e) => {
-      if (e.target.closest('input, button')) return;
-      toggleCategoryExpand(category.id);
-    });
-
-    header.append(dot, titleInput, tagChip, countEl, chevronBtn);
-
-    const meter = document.createElement('div');
-    meter.className = 'category-meter';
-    const meterFill = document.createElement('div');
-    meterFill.className = 'category-meter-fill';
-    const catPct =
-      catStat.total > 0
-        ? Math.round((catStat.completed / catStat.total) * 100)
-        : 0;
-    meterFill.style.width = `${catPct}%`;
-    meter.appendChild(meterFill);
-
-    headerWrap.append(header, meter);
-
-    // Accordion body
-    const bodyWrap = document.createElement('div');
-    bodyWrap.className = 'category-body-wrap';
-
-    const bodyInner = document.createElement('div');
-    bodyInner.className = 'category-body-inner';
-
-    const body = document.createElement('div');
-    body.className = 'category-body';
-
-    if (showTagPicker) {
-      body.appendChild(buildTagPicker(category));
+  for (const block of visibleBlocks) {
+    if (block.kind === 'note') {
+      categoriesListEl.appendChild(buildNoteCard(block));
+    } else {
+      categoriesListEl.appendChild(buildCategoryCard(block, stats));
     }
-
-    const itemsList = document.createElement('div');
-    itemsList.className = 'items-list';
-    for (const item of category.items) {
-      itemsList.appendChild(buildItemRow(category, item, tagMeta));
-    }
-    if (category.items.length > 0) {
-      body.appendChild(itemsList);
-    }
-
-    // Category footer
-    const footer = document.createElement('div');
-    footer.className = 'category-footer';
-
-    const addItemBtn = document.createElement('button');
-    addItemBtn.type = 'button';
-    addItemBtn.className = 'add-item-btn';
-    const addLabel = tagMeta?.mode === 'exercise' ? 'Egzersiz ekle' : 'Madde ekle';
-    addItemBtn.innerHTML = `${icons.plus(15)}<span>${addLabel}</span>`;
-    addItemBtn.addEventListener('click', () => {
-      const result = addItem(state, category.id);
-      commitState(result.state);
-      expandedCategories.add(category.id);
-      renderAll();
-      if (result.itemId) {
-        const input = categoriesListEl.querySelector(
-          `[data-item-id="${result.itemId}"] .item-name-input`
-        );
-        input?.focus();
-      }
-    });
-
-    const deleteCatBtn = document.createElement('button');
-    deleteCatBtn.type = 'button';
-    deleteCatBtn.className = 'delete-cat-btn';
-    deleteCatBtn.innerHTML = `${icons.trash(14)}<span>Sil</span>`;
-    deleteCatBtn.addEventListener('click', () => {
-      const hasContent =
-        category.name.trim().length > 0 || category.items.length > 0;
-      if (
-        hasContent &&
-        !window.confirm(
-          `"${category.name.trim() || 'Bu kategori'}" ve içindeki maddeler silinsin mi?`
-        )
-      ) {
-        return;
-      }
-      expandedCategories.delete(category.id);
-      openTagPickers.delete(category.id);
-      commitState(deleteCategory(state, category.id));
-      renderAll();
-    });
-
-    footer.append(addItemBtn, deleteCatBtn);
-    body.appendChild(footer);
-
-    bodyInner.appendChild(body);
-    bodyWrap.appendChild(bodyInner);
-    card.append(headerWrap, bodyWrap);
-    categoriesListEl.appendChild(card);
   }
 }
 
@@ -684,6 +868,7 @@ function toggleCategoryExpand(categoryId) {
 }
 
 function renderAll() {
+  applySettingsToDom(state.settings);
   renderHeaderMeta();
   renderWeekStrip();
   const stats = renderProgress();
@@ -702,10 +887,10 @@ function setFabMenu(open) {
   btnFabEl.setAttribute('aria-expanded', String(open));
 }
 
-// Note dialog logic
+// Item Note dialog logic
 function openNoteModal(categoryId, itemId) {
   const cat = state.categories.find((c) => c.id === categoryId);
-  const item = cat?.items.find((it) => it.id === itemId);
+  const item = cat?.items?.find((it) => it.id === itemId);
   if (!item) return;
 
   activeNoteTarget = { categoryId, itemId };
@@ -745,13 +930,110 @@ noteTextareaEl.addEventListener('keydown', (e) => {
 btnNoteCloseEl.addEventListener('click', closeNoteModal);
 btnNoteCancelEl.addEventListener('click', closeNoteModal);
 
+// Standalone Note dialog logic
+function syncStandaloneNoteScopeUI() {
+  const buttons = standaloneNoteScopeEl.querySelectorAll('.seg-btn');
+  for (const btn of buttons) {
+    const active = btn.dataset.scope === standaloneNoteScope;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-checked', String(active));
+  }
+}
+
+function openStandaloneNoteModal(noteId = null) {
+  activeStandaloneNoteId = noteId;
+  if (noteId) {
+    const existing = state.categories.find(
+      (b) => b.id === noteId && b.kind === 'note'
+    );
+    if (!existing) return;
+    standaloneNoteDialogTitleEl.textContent = 'Notu düzenle';
+    btnStandaloneNoteSubmitEl.textContent = 'Kaydet';
+    standaloneNoteTitleEl.value = existing.title;
+    standaloneNoteContentEl.value = existing.content;
+    standaloneNoteScope = existing.scope === 'daily' ? 'daily' : 'global';
+  } else {
+    standaloneNoteDialogTitleEl.textContent = 'Yeni not';
+    btnStandaloneNoteSubmitEl.textContent = 'Ekle';
+    standaloneNoteTitleEl.value = '';
+    standaloneNoteContentEl.value = '';
+    standaloneNoteScope = 'global';
+  }
+  syncStandaloneNoteScopeUI();
+  standaloneNoteDialogEl.showModal();
+  standaloneNoteContentEl.focus();
+}
+
+function closeStandaloneNoteModal() {
+  activeStandaloneNoteId = null;
+  if (standaloneNoteDialogEl.open) standaloneNoteDialogEl.close();
+}
+
+standaloneNoteScopeEl.addEventListener('click', (e) => {
+  const btn = e.target.closest('.seg-btn');
+  if (!btn) return;
+  standaloneNoteScope = btn.dataset.scope === 'daily' ? 'daily' : 'global';
+  syncStandaloneNoteScopeUI();
+});
+
+standaloneNoteFormEl.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const content = standaloneNoteContentEl.value.trim();
+  if (!content) {
+    standaloneNoteContentEl.focus();
+    return;
+  }
+  const title = standaloneNoteTitleEl.value.trim();
+  let targetId = activeStandaloneNoteId;
+
+  if (activeStandaloneNoteId) {
+    commitState(
+      updateNoteBlock(state, activeStandaloneNoteId, {
+        title,
+        content,
+        scope: standaloneNoteScope,
+        dateKey: standaloneNoteScope === 'daily' ? selectedDateKey : null,
+      })
+    );
+  } else {
+    const added = addNoteBlock(state, {
+      title,
+      content,
+      scope: standaloneNoteScope,
+      dateKey: standaloneNoteScope === 'daily' ? selectedDateKey : null,
+    });
+    commitState(added.state);
+    targetId = added.noteId;
+  }
+
+  closeStandaloneNoteModal();
+  renderAll();
+  if (targetId) {
+    const card = categoriesListEl.querySelector(
+      `[data-block-id="${targetId}"]`
+    );
+    card?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+});
+
+standaloneNoteContentEl.addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+    e.preventDefault();
+    standaloneNoteFormEl.requestSubmit();
+  }
+});
+
+btnStandaloneNoteCloseEl.addEventListener('click', closeStandaloneNoteModal);
+btnStandaloneNoteCancelEl.addEventListener('click', closeStandaloneNoteModal);
+
 // Calendar modal logic
 function renderCalendarGrid() {
   const year = calendarCursor.getFullYear();
   const monthIndex = calendarCursor.getMonth();
   calendarTitleEl.textContent = `${MONTHS_TR[monthIndex]} ${year}`;
 
-  const cells = getMonthGrid(year, monthIndex);
+  const weekStart = state.settings?.weekStart || 'monday';
+  const cells = getMonthGrid(year, monthIndex, weekStart);
   calendarGridEl.innerHTML = '';
 
   for (const cell of cells) {
@@ -822,12 +1104,191 @@ btnJumpTodayEl.addEventListener('click', () => {
   calendarDialogEl.close();
 });
 
-// Backup modal logic
+// Settings modal logic
+function setSwitchValue(el, value) {
+  el.setAttribute('aria-checked', String(Boolean(value)));
+}
+
+function setSegmentedValue(container, value) {
+  const buttons = container.querySelectorAll('.seg-btn');
+  for (const btn of buttons) {
+    const active = btn.dataset.value === String(value);
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-checked', String(active));
+  }
+}
+
+function renderSettingsThemesAndAccents() {
+  const cfg = state.settings;
+
+  settingsThemesEl.innerHTML = '';
+  for (const t of THEMES) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'theme-card-btn';
+    if (cfg.theme === t.id) btn.classList.add('is-active');
+
+    const swatch = document.createElement('span');
+    swatch.className = 'theme-swatch';
+    swatch.style.background = t.bg;
+
+    const dot = document.createElement('span');
+    dot.className = 'theme-swatch-dot';
+    dot.style.background = t.accent;
+    swatch.appendChild(dot);
+
+    const label = document.createElement('span');
+    label.textContent = t.label;
+
+    btn.append(swatch, label);
+    btn.addEventListener('click', () => {
+      patchSetting({ theme: t.id });
+    });
+    settingsThemesEl.appendChild(btn);
+  }
+
+  settingsAccentsEl.innerHTML = '';
+  for (const a of ACCENTS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'accent-chip';
+    if (cfg.accent === a.id) btn.classList.add('is-active');
+
+    const dot = document.createElement('span');
+    dot.className = 'accent-dot';
+    const activeTheme = THEMES.find((t) => t.id === cfg.theme) || THEMES[0];
+    dot.style.background = a.color || activeTheme.accent;
+
+    const label = document.createElement('span');
+    label.textContent = a.label;
+
+    btn.append(dot, label);
+    btn.addEventListener('click', () => {
+      patchSetting({ accent: a.id });
+    });
+    settingsAccentsEl.appendChild(btn);
+  }
+}
+
+function syncSettingsUI() {
+  const cfg = state.settings;
+  renderSettingsThemesAndAccents();
+  setSwitchValue(setAmbientGlowEl, cfg.ambientGlow);
+  setSegmentedValue(setRadiusEl, cfg.radius);
+  setSegmentedValue(setDensityEl, cfg.density);
+  setSegmentedValue(setFontSizeEl, cfg.fontSize);
+
+  setSwitchValue(setShowScoreEl, cfg.showScore);
+  setSwitchValue(setShowPillsEl, cfg.showCategoryPills);
+  setSwitchValue(setShowWeekEl, cfg.showWeekStrip);
+  setSwitchValue(setShowMetersEl, cfg.showCardMeters);
+  setSegmentedValue(setNotePreviewEl, cfg.notePreviewLines);
+
+  setSegmentedValue(setInitialExpandEl, cfg.initialExpand);
+  setSegmentedValue(setWeekStartEl, cfg.weekStart);
+  setDefaultSetsEl.value = String(cfg.defaultSportSets);
+  setDefaultRepsEl.value = String(cfg.defaultSportReps);
+  setDefaultMinutesEl.value = String(cfg.defaultFocusMinutes);
+  setSwitchValue(setDragEnabledEl, cfg.dragEnabled);
+  setSwitchValue(setConfirmDeleteEl, cfg.confirmDelete);
+  setSwitchValue(setReducedMotionEl, cfg.reducedMotion);
+
+  setStartDateEl.value = state.startDate;
+}
+
+function patchSetting(patch) {
+  commitState(updateSettings(state, patch));
+  syncSettingsUI();
+  renderAll();
+}
+
+function switchSettingsTab(tabName) {
+  activeSettingsTab = tabName;
+  const tabs = settingsDialogEl.querySelectorAll('.settings-tab');
+  for (const tab of tabs) {
+    const active = tab.dataset.tab === tabName;
+    tab.classList.toggle('is-active', active);
+    tab.setAttribute('aria-selected', String(active));
+  }
+  const panels = settingsDialogEl.querySelectorAll('.settings-panel');
+  for (const panel of panels) {
+    panel.classList.toggle('hidden', panel.dataset.panel !== tabName);
+  }
+}
+
+function bindSwitch(el, key) {
+  el.addEventListener('click', () => {
+    patchSetting({ [key]: !state.settings[key] });
+  });
+}
+
+function bindSegmented(el, key) {
+  el.addEventListener('click', (e) => {
+    const btn = e.target.closest('.seg-btn');
+    if (!btn || !btn.dataset.value) return;
+    patchSetting({ [key]: btn.dataset.value });
+  });
+}
+
+function initSettingsEvents() {
+  const tabs = settingsDialogEl.querySelectorAll('.settings-tab');
+  for (const tab of tabs) {
+    tab.addEventListener('click', () => {
+      switchSettingsTab(tab.dataset.tab);
+    });
+  }
+
+  bindSwitch(setAmbientGlowEl, 'ambientGlow');
+  bindSegmented(setRadiusEl, 'radius');
+  bindSegmented(setDensityEl, 'density');
+  bindSegmented(setFontSizeEl, 'fontSize');
+
+  bindSwitch(setShowScoreEl, 'showScore');
+  bindSwitch(setShowPillsEl, 'showCategoryPills');
+  bindSwitch(setShowWeekEl, 'showWeekStrip');
+  bindSwitch(setShowMetersEl, 'showCardMeters');
+  bindSegmented(setNotePreviewEl, 'notePreviewLines');
+
+  bindSegmented(setInitialExpandEl, 'initialExpand');
+  bindSegmented(setWeekStartEl, 'weekStart');
+  bindSwitch(setDragEnabledEl, 'dragEnabled');
+  bindSwitch(setConfirmDeleteEl, 'confirmDelete');
+  bindSwitch(setReducedMotionEl, 'reducedMotion');
+
+  setDefaultSetsEl.addEventListener('input', (e) => {
+    patchSetting({ defaultSportSets: e.target.value });
+  });
+  setDefaultRepsEl.addEventListener('input', (e) => {
+    patchSetting({ defaultSportReps: e.target.value });
+  });
+  setDefaultMinutesEl.addEventListener('input', (e) => {
+    patchSetting({ defaultFocusMinutes: e.target.value });
+  });
+
+  setStartDateEl.addEventListener('change', (e) => {
+    if (!e.target.value) return;
+    commitState(setStartDate(state, e.target.value));
+    renderHeaderMeta();
+  });
+
+  btnResetSettingsEl.addEventListener('click', () => {
+    if (!window.confirm('Tüm görünüm ve davranış ayarları varsayılana döndürülsün mü?')) {
+      return;
+    }
+    commitState(resetSettings(state));
+    syncSettingsUI();
+    renderAll();
+    backupStatusEl.textContent = 'Ayarlar varsayılana sıfırlandı.';
+  });
+}
+
 btnBackupEl.addEventListener('click', () => {
   backupStatusEl.textContent = '';
-  backupDialogEl.showModal();
+  switchSettingsTab(activeSettingsTab);
+  syncSettingsUI();
+  settingsDialogEl.showModal();
 });
-btnBackupCloseEl.addEventListener('click', () => backupDialogEl.close());
+btnSettingsCloseEl.addEventListener('click', () => settingsDialogEl.close());
 
 btnExportJsonEl.addEventListener('click', () => {
   const blob = new Blob([exportStateJson(state)], {
@@ -850,8 +1311,11 @@ inputImportJsonEl.addEventListener('change', async (e) => {
     const imported = importStateJson(text, todayKey);
     commitState(imported);
     expandedCategories.clear();
-    if (state.categories[0]) expandedCategories.add(state.categories[0].id);
+    for (const id of computeInitialExpanded(state)) {
+      expandedCategories.add(id);
+    }
     openTagPickers.clear();
+    syncSettingsUI();
     renderAll();
     backupStatusEl.textContent = 'Yedek başarıyla geri yüklendi.';
   } catch (err) {
@@ -904,12 +1368,13 @@ function syncCategoryModalForTag() {
 }
 
 function openCategoryModal() {
+  const cfg = state.settings;
   modalSelectedTag = 'genel';
   catNameInputEl.value = '';
   catFirstItemNameEl.value = '';
-  catFirstSetsEl.value = '3';
-  catFirstRepsEl.value = '5';
-  catFirstMinutesEl.value = '30';
+  catFirstSetsEl.value = String(cfg.defaultSportSets);
+  catFirstRepsEl.value = String(cfg.defaultSportReps);
+  catFirstMinutesEl.value = String(cfg.defaultFocusMinutes);
   catFirstNoteEl.value = '';
 
   catTagOptionsEl.innerHTML = '';
@@ -970,7 +1435,7 @@ categoryFormEl.addEventListener('submit', (e) => {
   renderAll();
 
   const card = categoriesListEl.querySelector(
-    `[data-category-id="${result.categoryId}"]`
+    `[data-block-id="${result.categoryId}"]`
   );
   card?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 });
@@ -981,6 +1446,11 @@ btnCategoryCancelEl.addEventListener('click', closeCategoryModal);
 btnAddCategoryEl.addEventListener('click', () => {
   setFabMenu(false);
   openCategoryModal();
+});
+
+btnAddNoteBlockEl.addEventListener('click', () => {
+  setFabMenu(false);
+  openStandaloneNoteModal(null);
 });
 
 document.addEventListener('click', (e) => {
@@ -1000,8 +1470,9 @@ document.addEventListener('keydown', (e) => {
 for (const dialog of [
   noteDialogEl,
   categoryDialogEl,
+  standaloneNoteDialogEl,
   calendarDialogEl,
-  backupDialogEl,
+  settingsDialogEl,
 ]) {
   dialog.addEventListener('click', (e) => {
     if (e.target === dialog) {
@@ -1022,6 +1493,18 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
+// Attach smooth 60fps FLIP drag-and-drop for categories and standalone notes
+attachVerticalDragReorder(categoriesListEl, {
+  handleSelector: '.drag-handle',
+  itemSelector: '.block-card',
+  getItemId: (el) => el.dataset.blockId,
+  isEnabled: () => Boolean(state.settings?.dragEnabled),
+  onReorder: (orderedIds) => {
+    commitState(reorderBlocks(state, orderedIds));
+    renderCategoryPills(getDayStats(state, selectedDateKey));
+  },
+});
+
 // Register offline service worker when served via HTTP/HTTPS
 if ('serviceWorker' in navigator && window.location.protocol !== 'file:') {
   window.addEventListener('load', () => {
@@ -1030,4 +1513,5 @@ if ('serviceWorker' in navigator && window.location.protocol !== 'file:') {
 }
 
 initStaticIcons();
+initSettingsEvents();
 renderAll();
