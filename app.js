@@ -185,9 +185,9 @@ function initStaticIcons() {
   btnBackupEl.innerHTML = icons.settings(16);
   btnPrevWeekEl.innerHTML = icons.chevronLeft(16);
   btnNextWeekEl.innerHTML = icons.chevronRight(16);
-  addCategoryIconEl.innerHTML = icons.folderPlus(17);
-  addNoteBlockIconEl.innerHTML = icons.fileText(17);
-  btnFabEl.innerHTML = icons.plus(22);
+  addCategoryIconEl.innerHTML = icons.folderPlus(16);
+  addNoteBlockIconEl.innerHTML = icons.fileText(16);
+  btnFabEl.innerHTML = icons.plus(16);
 
   btnNoteCloseEl.innerHTML = icons.x(16);
   btnCategoryCloseEl.innerHTML = icons.x(16);
@@ -198,7 +198,7 @@ function initStaticIcons() {
   btnSettingsCloseEl.innerHTML = icons.x(16);
   exportIconEl.innerHTML = icons.download(16);
   importIconEl.innerHTML = icons.upload(16);
-  resetSettingsIconEl.innerHTML = icons.rotateCcw(15);
+  resetSettingsIconEl.innerHTML = icons.rotateCcw(16);
 }
 
 function commitState(nextState) {
@@ -314,16 +314,29 @@ const SCORE_ARC_LENGTH = 276.46;
 function renderProgress() {
   const stats = getDayStats(state, selectedDateKey);
   const score = stats.total > 0 ? Math.round(stats.ratio * 100) : 0;
+  const prevStats = getDayStats(state, addDays(selectedDateKey, -1));
+  const prevScore = prevStats.total > 0 ? Math.round(prevStats.ratio * 100) : 0;
 
   scoreValueEl.textContent = String(score);
   scoreArcEl.style.strokeDashoffset = String(
     SCORE_ARC_LENGTH * (1 - stats.ratio)
   );
   scoreTrendEl.classList.toggle('is-muted', score === 0);
-  progressReadoutEl.textContent =
-    stats.total > 0
-      ? `${stats.completed} / ${stats.total} tamamlandı`
-      : 'Kategori ekleyerek başla';
+
+  if (stats.total === 0) {
+    progressReadoutEl.textContent = 'Kategori ekleyerek başla';
+  } else if (prevStats.completed > 0) {
+    const diff = score - prevScore;
+    const cmp =
+      diff > 0
+        ? `Düne göre +${diff}`
+        : diff < 0
+        ? `Düne göre ${diff}`
+        : 'Dünle aynı';
+    progressReadoutEl.textContent = `${stats.completed} / ${stats.total} · ${cmp}`;
+  } else {
+    progressReadoutEl.textContent = `${stats.completed} / ${stats.total} tamamlandı`;
+  }
 
   renderCategoryPills(stats);
   return stats;
@@ -438,7 +451,7 @@ function buildItemRow(category, item, tagMeta) {
     'aria-label',
     `${item.name || 'Madde'} tamamlandı olarak işaretle`
   );
-  checkBtn.innerHTML = icons.check(14);
+  checkBtn.innerHTML = icons.check(16);
   checkBtn.addEventListener('click', () => {
     commitState(toggleItemDone(state, selectedDateKey, item.id));
     renderAll();
@@ -462,7 +475,7 @@ function buildItemRow(category, item, tagMeta) {
   if (item.note.trim().length > 0) noteBtn.classList.add('has-note');
   noteBtn.setAttribute('aria-label', 'Açıklamayı aç');
   noteBtn.title = item.note.trim() ? item.note : 'Açıklama ekle';
-  noteBtn.innerHTML = icons.note(15);
+  noteBtn.innerHTML = icons.note(16);
   noteBtn.addEventListener('click', () => {
     openNoteModal(category.id, item.id);
   });
@@ -515,7 +528,7 @@ function buildItemRow(category, item, tagMeta) {
     minusBtn.type = 'button';
     minusBtn.className = 'stepper-btn';
     minusBtn.setAttribute('aria-label', 'Sayacı azalt');
-    minusBtn.innerHTML = icons.minus(14);
+    minusBtn.innerHTML = icons.minus(16);
     minusBtn.addEventListener('click', () => {
       commitState(adjustItemCount(state, selectedDateKey, item.id, -1));
       renderAll();
@@ -529,7 +542,7 @@ function buildItemRow(category, item, tagMeta) {
     plusBtn.type = 'button';
     plusBtn.className = 'stepper-btn';
     plusBtn.setAttribute('aria-label', 'Sayacı artır');
-    plusBtn.innerHTML = icons.plus(14);
+    plusBtn.innerHTML = icons.plus(16);
     plusBtn.addEventListener('click', () => {
       commitState(adjustItemCount(state, selectedDateKey, item.id, 1));
       renderAll();
@@ -567,7 +580,7 @@ function buildItemRow(category, item, tagMeta) {
   delBtn.type = 'button';
   delBtn.className = 'item-delete-btn';
   delBtn.setAttribute('aria-label', 'Maddeyi sil');
-  delBtn.innerHTML = icons.x(14);
+  delBtn.innerHTML = icons.x(16);
   delBtn.addEventListener('click', () => {
     commitState(deleteItem(state, category.id, item.id));
     renderAll();
@@ -597,7 +610,7 @@ function buildDragHandle() {
   handle.type = 'button';
   handle.className = 'drag-handle';
   handle.setAttribute('aria-label', 'Sürükleyerek sırala');
-  handle.innerHTML = icons.grip(15);
+  handle.innerHTML = icons.grip(16);
   return handle;
 }
 
@@ -613,7 +626,7 @@ function buildNoteCard(noteBlock) {
 
   const iconWrap = document.createElement('span');
   iconWrap.className = 'note-card-icon';
-  iconWrap.innerHTML = icons.fileText(15);
+  iconWrap.innerHTML = icons.fileText(16);
 
   const titleEl = document.createElement('span');
   titleEl.className = 'note-card-title';
@@ -632,7 +645,7 @@ function buildNoteCard(noteBlock) {
   editBtn.type = 'button';
   editBtn.className = 'note-btn';
   editBtn.setAttribute('aria-label', 'Notu düzenle');
-  editBtn.innerHTML = icons.note(15);
+  editBtn.innerHTML = icons.note(16);
   editBtn.addEventListener('click', () => {
     openStandaloneNoteModal(noteBlock.id);
   });
@@ -641,7 +654,7 @@ function buildNoteCard(noteBlock) {
   delBtn.type = 'button';
   delBtn.className = 'item-delete-btn';
   delBtn.setAttribute('aria-label', 'Notu sil');
-  delBtn.innerHTML = icons.trash(14);
+  delBtn.innerHTML = icons.trash(16);
   delBtn.addEventListener('click', () => {
     const shouldConfirm = state.settings?.confirmDelete ?? true;
     if (
@@ -710,7 +723,7 @@ function buildCategoryCard(category, stats) {
   tagChip.type = 'button';
   tagChip.className = 'tag-chip-btn';
   if (!tagMeta) tagChip.classList.add('is-unset');
-  tagChip.innerHTML = `${icons.tag(12)}<span>${tagMeta ? tagMeta.label : 'Etiket seç'}</span>`;
+  tagChip.innerHTML = `${icons.tag(16)}<span>${tagMeta ? tagMeta.label : 'Etiket seç'}</span>`;
   tagChip.addEventListener('click', () => {
     if (openTagPickers.has(category.id)) {
       openTagPickers.delete(category.id);
@@ -748,11 +761,8 @@ function buildCategoryCard(category, stats) {
   meter.className = 'category-meter';
   const meterFill = document.createElement('div');
   meterFill.className = 'category-meter-fill';
-  const catPct =
-    catStat.total > 0
-      ? Math.round((catStat.completed / catStat.total) * 100)
-      : 0;
-  meterFill.style.width = `${catPct}%`;
+  const catRatio = catStat.total > 0 ? catStat.completed / catStat.total : 0;
+  meterFill.style.transform = `scaleX(${catRatio})`;
   meter.appendChild(meterFill);
 
   headerWrap.append(header, meter);
@@ -786,7 +796,7 @@ function buildCategoryCard(category, stats) {
   addItemBtn.type = 'button';
   addItemBtn.className = 'add-item-btn';
   const addLabel = tagMeta?.mode === 'exercise' ? 'Egzersiz ekle' : 'Madde ekle';
-  addItemBtn.innerHTML = `${icons.plus(15)}<span>${addLabel}</span>`;
+  addItemBtn.innerHTML = `${icons.plus(16)}<span>${addLabel}</span>`;
   addItemBtn.addEventListener('click', () => {
     const result = addItem(state, category.id);
     commitState(result.state);
@@ -803,7 +813,7 @@ function buildCategoryCard(category, stats) {
   const deleteCatBtn = document.createElement('button');
   deleteCatBtn.type = 'button';
   deleteCatBtn.className = 'delete-cat-btn';
-  deleteCatBtn.innerHTML = `${icons.trash(14)}<span>Sil</span>`;
+  deleteCatBtn.innerHTML = `${icons.trash(16)}<span>Sil</span>`;
   deleteCatBtn.addEventListener('click', () => {
     const hasContent =
       category.name.trim().length > 0 || category.items.length > 0;
@@ -1278,7 +1288,7 @@ function initSettingsEvents() {
     commitState(resetSettings(state));
     syncSettingsUI();
     renderAll();
-    backupStatusEl.textContent = 'Ayarlar varsayılana sıfırlandı.';
+    backupStatusEl.textContent = 'Ayarlar varsayılana sıfırlandı';
   });
 }
 
@@ -1300,7 +1310,7 @@ btnExportJsonEl.addEventListener('click', () => {
   link.download = `dailydoings-yedek-${todayKey}.json`;
   link.click();
   URL.revokeObjectURL(url);
-  backupStatusEl.textContent = 'Yedek dosyası indirildi.';
+  backupStatusEl.textContent = 'Yedek indirildi';
 });
 
 inputImportJsonEl.addEventListener('change', async (e) => {
@@ -1317,9 +1327,9 @@ inputImportJsonEl.addEventListener('change', async (e) => {
     openTagPickers.clear();
     syncSettingsUI();
     renderAll();
-    backupStatusEl.textContent = 'Yedek başarıyla geri yüklendi.';
+    backupStatusEl.textContent = 'Yedek geri yüklendi';
   } catch (err) {
-    backupStatusEl.textContent = err.message || 'Yedek yüklenemedi.';
+    backupStatusEl.textContent = err.message || 'Yedek yüklenemedi';
   } finally {
     inputImportJsonEl.value = '';
   }
@@ -1340,10 +1350,10 @@ btnFabEl.addEventListener('click', (e) => {
 });
 
 function getTagHint(tagId) {
-  if (tagId === 'spor') return 'Set × tekrar ile takip edilir (örn. 3 × 5).';
-  if (tagId === 'beslenme') return 'Günlük sayaç (− 0 +) ile takip edilir.';
-  if (tagId === 'odak') return 'Süre (dk) ile takip edilir.';
-  return 'Sade yapıldı / yapılmadı tiki ile takip edilir.';
+  if (tagId === 'spor') return 'Set × tekrar ile takip edilir (3 × 5)';
+  if (tagId === 'beslenme') return 'Günlük sayaç (− 0 +) ile takip edilir';
+  if (tagId === 'odak') return 'Süre (dk) ile takip edilir';
+  return 'Sade yapıldı / yapılmadı tiki ile takip edilir';
 }
 
 function syncCategoryModalForTag() {

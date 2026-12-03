@@ -31,15 +31,9 @@
 
     <section class="hero-score" aria-label="Günlük skor">
       <div class="gauge-wrap">
-        <svg class="gauge-svg" viewBox="0 0 220 124" width="220" height="124" aria-hidden="true">
-          <defs>
-            <linearGradient id="opal-arc-grad" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" class="arc-stop-start"/>
-              <stop offset="100%" class="arc-stop-end"/>
-            </linearGradient>
-          </defs>
-          <path d="M 22 108 A 88 88 0 0 1 198 108" class="gauge-track"/>
-          <path id="score-arc" d="M 22 108 A 88 88 0 0 1 198 108" class="gauge-fill"/>
+        <svg class="gauge-svg" viewBox="0 0 224 128" width="224" height="128" aria-hidden="true">
+          <path d="M 24 110 A 88 88 0 0 1 200 110" class="gauge-track"/>
+          <path id="score-arc" d="M 24 110 A 88 88 0 0 1 200 110" class="gauge-fill"/>
         </svg>
 
         <div class="score-center">
@@ -47,7 +41,7 @@
             <span id="score-value" class="score-value tabular">0</span>
             <span id="score-trend" class="score-trend is-muted" aria-hidden="true">▲</span>
           </div>
-          <span id="score-label" class="score-label">Günlük Skor</span>
+          <span id="score-label" class="score-label">Günlük skor</span>
           <span id="progress-readout" class="score-sub tabular">0 / 0 tamamlandı</span>
         </div>
       </div>
@@ -66,7 +60,7 @@
 
       <div id="empty-state" class="empty-state hidden">
         <p class="empty-title">Henüz kategori yok</p>
-        <p class="empty-copy">Sağ alttaki + butonundan ilk kategorini ekleyebilirsin.</p>
+        <p class="empty-copy">Sağ alttaki + butonundan ilk kategorini ekle</p>
       </div>
     </main>
 
@@ -114,12 +108,18 @@
         id="note-textarea"
         class="note-textarea"
         rows="7"
-        placeholder="Egzersiz formu, tempo, dikkat edilecek notlar..."
+        placeholder="Açıklama notu"
       ></textarea>
 
-      <div class="modal-actions">
-        <button id="btn-note-cancel" type="button" class="btn-secondary">İptal</button>
-        <button id="btn-note-save" type="submit" class="btn-primary">Kaydet</button>
+      <div class="modal-actions modal-actions-split">
+        <span class="keycap-group" aria-label="Kısayol: Ctrl + Enter">
+          <kbd class="keycap">Ctrl</kbd>
+          <kbd class="keycap">↵</kbd>
+        </span>
+        <div class="modal-actions">
+          <button id="btn-note-cancel" type="button" class="btn-secondary">İptal</button>
+          <button id="btn-note-save" type="submit" class="btn-primary">Kaydet</button>
+        </div>
       </div>
     </form>
   </dialog>
@@ -138,7 +138,7 @@
           id="cat-name-input"
           class="field-input"
           type="text"
-          placeholder="Örn. Antrenman, Sabah Rutini"
+          placeholder="Antrenman"
           required
         >
       </div>
@@ -172,7 +172,7 @@
           id="cat-first-note"
           class="note-textarea note-textarea-compact"
           rows="2"
-          placeholder="Kısa açıklama notu (opsiyonel)"
+          placeholder="Açıklama (opsiyonel)"
         ></textarea>
       </div>
 
@@ -219,7 +219,7 @@
           id="standalone-note-title"
           class="field-input"
           type="text"
-          placeholder="Örn. Haftalık hedef, Hatırlatma"
+          placeholder="Başlık"
         >
       </div>
 
@@ -229,7 +229,7 @@
           id="standalone-note-content"
           class="note-textarea"
           rows="5"
-          placeholder="Notunu buraya yaz..."
+          placeholder="Not"
           required
         ></textarea>
       </div>
@@ -242,9 +242,15 @@
         </div>
       </div>
 
-      <div class="modal-actions">
-        <button id="btn-standalone-note-cancel" type="button" class="btn-secondary">İptal</button>
-        <button id="btn-standalone-note-submit" type="submit" class="btn-primary">Ekle</button>
+      <div class="modal-actions modal-actions-split">
+        <span class="keycap-group" aria-label="Kısayol: Ctrl + Enter">
+          <kbd class="keycap">Ctrl</kbd>
+          <kbd class="keycap">↵</kbd>
+        </span>
+        <div class="modal-actions">
+          <button id="btn-standalone-note-cancel" type="button" class="btn-secondary">İptal</button>
+          <button id="btn-standalone-note-submit" type="submit" class="btn-primary">Ekle</button>
+        </div>
       </div>
     </form>
   </dialog>
@@ -256,7 +262,7 @@
         <div class="modal-head">
           <div>
             <h2 id="settings-dialog-title" class="modal-title">Ayarlar</h2>
-            <p class="modal-subtitle">Görünüm, yerleşim ve davranış tercihleri anında uygulanır.</p>
+            <p class="modal-subtitle">Tercihler anında uygulanır</p>
           </div>
           <button id="btn-settings-close" type="button" class="icon-btn" aria-label="Ayarları kapat"></button>
         </div>
@@ -284,10 +290,10 @@
 
           <div class="setting-row">
             <div class="setting-info">
-              <span class="setting-title">Üst atmosfer ışığı</span>
-              <span class="setting-desc">Üst kısımdaki yumuşak renk geçişini gösterir.</span>
+              <span class="setting-title">Üst başlık yüzeyi</span>
+              <span class="setting-desc">Üst çubuğu hafif yüzey adımıyla ayırır</span>
             </div>
-            <button id="set-ambient-glow" type="button" class="switch" role="switch" aria-checked="true" aria-label="Üst atmosfer ışığı"></button>
+            <button id="set-ambient-glow" type="button" class="switch" role="switch" aria-checked="true" aria-label="Üst başlık yüzeyi"></button>
           </div>
 
           <div class="field-group">
@@ -322,16 +328,16 @@
         <div class="settings-panel hidden" data-panel="display">
           <div class="setting-row">
             <div class="setting-info">
-              <span class="setting-title">Günlük Skor yayı</span>
-              <span class="setting-desc">Üstteki yarı dairesel ilerleme göstergesi.</span>
+              <span class="setting-title">Günlük skor yayı</span>
+              <span class="setting-desc">Üstteki yarı dairesel ilerleme göstergesi</span>
             </div>
-            <button id="set-show-score" type="button" class="switch" role="switch" aria-checked="true" aria-label="Günlük Skor yayı"></button>
+            <button id="set-show-score" type="button" class="switch" role="switch" aria-checked="true" aria-label="Günlük skor yayı"></button>
           </div>
 
           <div class="setting-row">
             <div class="setting-info">
               <span class="setting-title">Kategori özet hapları</span>
-              <span class="setting-desc">Skorun altındaki hızlı kategori çipleri.</span>
+              <span class="setting-desc">Skorun altındaki hızlı kategori çipleri</span>
             </div>
             <button id="set-show-pills" type="button" class="switch" role="switch" aria-checked="true" aria-label="Kategori özet hapları"></button>
           </div>
@@ -339,7 +345,7 @@
           <div class="setting-row">
             <div class="setting-info">
               <span class="setting-title">7 günlük hafta şeridi</span>
-              <span class="setting-desc">Haftalık hızlı gün seçici çubuğu.</span>
+              <span class="setting-desc">Haftalık hızlı gün seçici çubuğu</span>
             </div>
             <button id="set-show-week" type="button" class="switch" role="switch" aria-checked="true" aria-label="7 günlük hafta şeridi"></button>
           </div>
@@ -347,7 +353,7 @@
           <div class="setting-row">
             <div class="setting-info">
               <span class="setting-title">Kart içi ilerleme çubuğu</span>
-              <span class="setting-desc">Her kategorinin altındaki ince dolum çizgisi.</span>
+              <span class="setting-desc">Her kategorinin altındaki ince dolum çizgisi</span>
             </div>
             <button id="set-show-meters" type="button" class="switch" role="switch" aria-checked="true" aria-label="Kart içi ilerleme çubuğu"></button>
           </div>
@@ -385,7 +391,7 @@
           <div class="setting-row">
             <div class="setting-info">
               <span class="setting-title">Spor varsayılan set × tekrar</span>
-              <span class="setting-desc">Yeni eklenen egzersizlerde başlangıç değeri.</span>
+              <span class="setting-desc">Yeni eklenen egzersizlerde başlangıç değeri</span>
             </div>
             <div class="set-rep-group">
               <input id="set-default-sets" class="num-input" type="number" inputmode="numeric" min="0" max="999" value="3" aria-label="Varsayılan set">
@@ -397,7 +403,7 @@
           <div class="setting-row">
             <div class="setting-info">
               <span class="setting-title">Odak varsayılan süre</span>
-              <span class="setting-desc">Yeni Odak maddelerinde başlangıç dakika değeri.</span>
+              <span class="setting-desc">Yeni Odak maddelerinde başlangıç dakika değeri</span>
             </div>
             <div class="duration-group">
               <input id="set-default-minutes" class="num-input" type="number" inputmode="numeric" min="0" max="999" value="30" aria-label="Varsayılan dakika">
@@ -408,7 +414,7 @@
           <div class="setting-row">
             <div class="setting-info">
               <span class="setting-title">Sürükle-bırak sıralama</span>
-              <span class="setting-desc">Kategori ve notları tutamaktan sürükleyerek sırala.</span>
+              <span class="setting-desc">Kategori ve notları tutamaktan sürükleyerek sırala</span>
             </div>
             <button id="set-drag-enabled" type="button" class="switch" role="switch" aria-checked="true" aria-label="Sürükle-bırak sıralama"></button>
           </div>
@@ -416,7 +422,7 @@
           <div class="setting-row">
             <div class="setting-info">
               <span class="setting-title">Silme onayı sor</span>
-              <span class="setting-desc">Dolu kategori veya not silerken onay iste.</span>
+              <span class="setting-desc">Dolu kategori veya not silerken onay iste</span>
             </div>
             <button id="set-confirm-delete" type="button" class="switch" role="switch" aria-checked="true" aria-label="Silme onayı sor"></button>
           </div>
@@ -424,7 +430,7 @@
           <div class="setting-row">
             <div class="setting-info">
               <span class="setting-title">Animasyonları azalt</span>
-              <span class="setting-desc">Geçiş ve açılma animasyonlarını kapat.</span>
+              <span class="setting-desc">Geçiş ve açılma animasyonlarını kapat</span>
             </div>
             <button id="set-reduced-motion" type="button" class="switch" role="switch" aria-checked="false" aria-label="Animasyonları azalt"></button>
           </div>
