@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#070909">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="dailydoings">
+  <title>dailydoings</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="opal-topbar">
+      <button id="btn-prev-day" type="button" class="top-icon-btn" aria-label="Önceki gün"></button>
+
+      <button id="btn-date-trigger" type="button" class="date-title-btn" aria-label="Takvimi aç">
+        <span id="header-day-title" class="date-title">Bugün</span>
+        <span id="day-meta" class="day-meta tabular">3 Aralık · 1. Gün</span>
+      </button>
+
+      <div class="topbar-right">
+        <button id="btn-next-day" type="button" class="top-icon-btn" aria-label="Sonraki gün"></button>
+        <button id="btn-backup" type="button" class="top-icon-btn" aria-label="Ayarlar ve yedek"></button>
+      </div>
+    </header>
+
+    <section class="hero-score" aria-label="Günlük skor">
+      <div class="gauge-wrap">
+        <svg class="gauge-svg" viewBox="0 0 220 124" width="220" height="124" aria-hidden="true">
+          <defs>
+            <linearGradient id="opal-arc-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#2dd4bf"/>
+              <stop offset="100%" stop-color="#6ee7b7"/>
+            </linearGradient>
+          </defs>
+          <path d="M 22 108 A 88 88 0 0 1 198 108" class="gauge-track"/>
+          <path id="score-arc" d="M 22 108 A 88 88 0 0 1 198 108" class="gauge-fill"/>
+        </svg>
+
+        <div class="score-center">
+          <div class="score-value-row">
+            <span id="score-value" class="score-value tabular">0</span>
+            <span id="score-trend" class="score-trend is-muted" aria-hidden="true">▲</span>
+          </div>
+          <span id="score-label" class="score-label">Günlük Skor</span>
+          <span id="progress-readout" class="score-sub tabular">0 / 0 tamamlandı</span>
+        </div>
+      </div>
+
+      <div id="category-pills" class="category-pills" aria-label="Kategori özeti"></div>
+    </section>
+
+    <section class="week-bar" aria-label="Haftalık gün şeridi">
+      <button id="btn-prev-week" type="button" class="week-nav-btn" aria-label="Önceki hafta"></button>
+      <div id="week-strip" class="week-strip" role="tablist" aria-label="Haftalık gün seçimi"></div>
+      <button id="btn-next-week" type="button" class="week-nav-btn" aria-label="Sonraki hafta"></button>
+    </section>
+
+    <main class="main-content">
+      <section id="categories-list" class="categories-list" aria-label="Kategoriler"></section>
+
+      <div id="empty-state" class="empty-state hidden">
+        <p class="empty-title">Henüz kategori yok</p>
+        <p class="empty-copy">Sağ alttaki + butonundan ilk kategorini ekleyebilirsin.</p>
+      </div>
+    </main>
+
+    <div class="bottom-dock-wrap">
+      <nav class="opal-dock" aria-label="Alt gezinme">
+        <button id="btn-today" type="button" class="dock-btn is-active">
+          <span id="today-btn-icon" class="btn-icon"></span>
+          <span>Bugün</span>
+        </button>
+        <button id="btn-calendar" type="button" class="dock-btn" aria-label="Takvimi aç">
+          <span id="calendar-btn-icon" class="btn-icon"></span>
+          <span>Takvim</span>
+        </button>
+      </nav>
+
+      <div class="fab-layer">
+        <div id="fab-menu" class="fab-menu hidden" role="menu" aria-label="Ekleme menüsü">
+          <button id="btn-add-category" type="button" class="fab-menu-item" role="menuitem">
+            <span id="add-category-icon" class="btn-icon"></span>
+            <span>Kategori ekle</span>
+          </button>
+        </div>
+
+        <button id="btn-fab" type="button" class="fab-btn" aria-label="Menüyü aç" aria-expanded="false" aria-controls="fab-menu"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Long-form description popup -->
+  <dialog id="note-dialog" class="modal" aria-labelledby="note-dialog-title">
+    <form id="note-form" method="dialog" class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h2 id="note-dialog-title" class="modal-title">Açıklama</h2>
+          <p id="note-dialog-subtitle" class="modal-subtitle"></p>
+        </div>
+        <button id="btn-note-close" type="button" class="icon-btn" aria-label="Kapat"></button>
+      </div>
+
+      <textarea
+        id="note-textarea"
+        class="note-textarea"
+        rows="7"
+        placeholder="Egzersiz formu, tempo, dikkat edilecek notlar..."
+      ></textarea>
+
+      <div class="modal-actions">
+        <button id="btn-note-cancel" type="button" class="btn-secondary">İptal</button>
+        <button id="btn-note-save" type="submit" class="btn-primary">Kaydet</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- New category popup modal -->
+  <dialog id="category-dialog" class="modal" aria-labelledby="category-dialog-title">
+    <form id="category-form" method="dialog" class="modal-card">
+      <div class="modal-head">
+        <h2 id="category-dialog-title" class="modal-title">Yeni kategori</h2>
+        <button id="btn-category-close" type="button" class="icon-btn" aria-label="Kapat"></button>
+      </div>
+
+      <div class="field-group">
+        <label class="field-label" for="cat-name-input">Kategori adı</label>
+        <input
+          id="cat-name-input"
+          class="field-input"
+          type="text"
+          placeholder="Örn. Antrenman, Sabah Rutini"
+          required
+        >
+      </div>
+
+      <div class="field-group">
+        <span class="field-label">Etiket</span>
+        <div id="cat-tag-options" class="tag-picker" role="radiogroup" aria-label="Etiket seç"></div>
+        <p id="cat-tag-hint" class="field-hint"></p>
+      </div>
+
+      <div class="field-group">
+        <label class="field-label" for="cat-first-item-name" id="cat-first-item-label">İlk madde (opsiyonel)</label>
+        <div class="modal-inline-row">
+          <input
+            id="cat-first-item-name"
+            class="field-input"
+            type="text"
+            placeholder="Madde adı"
+          >
+          <div id="cat-sport-fields" class="set-rep-group hidden">
+            <input id="cat-first-sets" class="num-input" type="number" inputmode="numeric" min="0" max="999" value="3" aria-label="Set sayısı">
+            <span class="set-rep-sep">×</span>
+            <input id="cat-first-reps" class="num-input" type="number" inputmode="numeric" min="0" max="999" value="5" aria-label="Tekrar sayısı">
+          </div>
+          <div id="cat-focus-fields" class="duration-group hidden">
+            <input id="cat-first-minutes" class="num-input" type="number" inputmode="numeric" min="0" max="999" value="30" aria-label="Dakika">
+            <span class="set-rep-sep">dk</span>
+          </div>
+        </div>
+        <textarea
+          id="cat-first-note"
+          class="note-textarea note-textarea-compact"
+          rows="2"
+          placeholder="Kısa açıklama notu (opsiyonel)"
+        ></textarea>
+      </div>
+
+      <div class="modal-actions">
+        <button id="btn-category-cancel" type="button" class="btn-secondary">İptal</button>
+        <button id="btn-category-submit" type="submit" class="btn-primary">Ekle</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Monthly calendar modal -->
+  <dialog id="calendar-dialog" class="modal" aria-labelledby="calendar-dialog-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div class="calendar-month-nav">
+          <button id="btn-prev-month" type="button" class="icon-btn" aria-label="Önceki ay"></button>
+          <h2 id="calendar-dialog-title" class="modal-title tabular">Aralık 2026</h2>
+          <button id="btn-next-month" type="button" class="icon-btn" aria-label="Sonraki ay"></button>
+        </div>
+        <button id="btn-calendar-close" type="button" class="icon-btn" aria-label="Takvimi kapat"></button>
+      </div>
+
+      <div id="calendar-weekdays" class="calendar-weekdays"></div>
+      <div id="calendar-grid" class="calendar-grid"></div>
+
+      <div class="modal-actions modal-actions-split">
+        <button id="btn-jump-start" type="button" class="btn-secondary">Kuruluş günü</button>
+        <button id="btn-jump-today" type="button" class="btn-primary">Bugün</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Backup export/import modal -->
+  <dialog id="backup-dialog" class="modal" aria-labelledby="backup-dialog-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h2 id="backup-dialog-title" class="modal-title">Veri yedekleme</h2>
+          <p class="modal-subtitle">Tüm kategoriler ve günlük kayıtlar cihazında saklanır.</p>
+        </div>
+        <button id="btn-backup-close" type="button" class="icon-btn" aria-label="Kapat"></button>
+      </div>
+
+      <div class="backup-actions">
+        <button id="btn-export-json" type="button" class="btn-secondary btn-full">
+          <span id="export-icon" class="btn-icon"></span>
+          <span>Yedeği indir (.json)</span>
+        </button>
+
+        <label class="btn-secondary btn-full file-upload-label">
+          <span id="import-icon" class="btn-icon"></span>
+          <span>Yedekten geri yükle</span>
+          <input id="input-import-json" type="file" accept="application/json,.json" hidden>
+        </label>
+      </div>
+
+      <p id="backup-status" class="backup-status" role="status"></p>
+    </div>
+  </dialog>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
