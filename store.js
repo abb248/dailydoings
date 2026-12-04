@@ -127,8 +127,10 @@ export const DEFAULT_SETTINGS = {
   confirmDelete: true,
   reducedMotion: false,
   reminderEnabled: false,
+  reminderMode: 'workout',
   reminderTime: '21:00',
   lastReminderDate: null,
+  sentReminderKeys: [],
 };
 
 export const DAYS_SHORT_TR = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
@@ -318,6 +320,9 @@ export function normalizeSettings(raw) {
       typeof src.reminderEnabled === 'boolean'
         ? src.reminderEnabled
         : DEFAULT_SETTINGS.reminderEnabled,
+    reminderMode: ['workout', 'daily'].includes(src.reminderMode)
+      ? src.reminderMode
+      : DEFAULT_SETTINGS.reminderMode,
     reminderTime:
       typeof src.reminderTime === 'string' &&
       /^([01]\d|2[0-3]):[0-5]\d$/.test(src.reminderTime)
@@ -326,6 +331,17 @@ export function normalizeSettings(raw) {
     lastReminderDate: isValidDateKey(src.lastReminderDate)
       ? src.lastReminderDate
       : null,
+    sentReminderKeys: Array.isArray(src.sentReminderKeys)
+      ? [
+          ...new Set(
+            src.sentReminderKeys.filter(
+              (k) =>
+                typeof k === 'string' &&
+                /^\d{4}-\d{2}-\d{2}@([01]\d|2[0-3]):[0-5]\d$/.test(k)
+            )
+          ),
+        ].slice(-30)
+      : [],
   };
 }
 
@@ -377,6 +393,10 @@ function isValidDateKey(value) {
   return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
 }
 
+function isValidTimeHHMM(value) {
+  return typeof value === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
+}
+
 function normalizeSchedule(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const out = {};
@@ -390,6 +410,15 @@ function normalizeSchedule(raw) {
     const unique = [...new Set(raw.weekdays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))];
     if (unique.length > 0) {
       out.weekdays = unique;
+    }
+  }
+  if (isValidTimeHHMM(raw.startTime)) {
+    out.startTime = raw.startTime;
+  }
+  if (raw.durationMinutes !== undefined) {
+    const dur = Number.parseInt(raw.durationMinutes, 10);
+    if (Number.isFinite(dur) && dur >= 1) {
+      out.durationMinutes = Math.min(300, dur);
     }
   }
   return Object.keys(out).length > 0 ? out : null;
@@ -1158,22 +1187,66 @@ function makeBlokC2Items(prefix) {
   ];
 }
 
+const WORKOUT_30D_TIMES = {
+  p30_sun_b: { startTime: '11:00', durationMinutes: 15 },
+  p30_a_first50: { startTime: '10:00', durationMinutes: 5 },
+  p30_a_full_morning: { startTime: '10:00', durationMinutes: 10 },
+  p30_a_full_sun: { startTime: '11:00', durationMinutes: 10 },
+  p30_wed_b: { startTime: '13:30', durationMinutes: 15 },
+  p30_c1: { startTime: '17:30', durationMinutes: 25 },
+  p30_c2: { startTime: '17:30', durationMinutes: 25 },
+  p30_a_rem50: { startTime: '17:30', durationMinutes: 5 },
+  p30_a_rem50_thu: { startTime: '17:30', durationMinutes: 5 },
+};
+
 export function ensureThirtyDayWorkoutProgram(state, todayKey = toDateKey()) {
   const installed = Array.isArray(state.installedPrograms)
     ? state.installedPrograms
     : [];
   if (installed.includes(PROGRAM_30D_ID)) {
-    return state;
+    let changed = false;
+    const nextCategories = (state.categories || []).map((block) => {
+      const timing = WORKOUT_30D_TIMES[block.id];
+      if (
+        block.kind === 'category' &&
+        timing &&
+        block.schedule &&
+        !isValidTimeHHMM(block.schedule.startTime)
+      ) {
+        changed = true;
+        return {
+          ...block,
+          schedule: {
+            ...block.schedule,
+            startTime: timing.startTime,
+            durationMinutes: block.schedule.durationMinutes || timing.durationMinutes,
+          },
+        };
+      }
+      return block;
+    });
+    return changed ? { ...state, categories: nextCategories } : state;
   }
 
   const programStart = getNextSaturdayKey(todayKey);
   const programEnd = addDays(programStart, 29);
 
-  const scheduleFor = (weekdays) => ({
-    startDate: programStart,
-    endDate: programEnd,
-    weekdays,
-  });
+  const scheduleFor = (weekdays, id = null) => {
+    const timing = id ? WORKOUT_30D_TIMES[id] : null;
+    return timing
+      ? {
+          startDate: programStart,
+          endDate: programEnd,
+          weekdays,
+          startTime: timing.startTime,
+          durationMinutes: timing.durationMinutes,
+        }
+      : {
+          startDate: programStart,
+          endDate: programEnd,
+          weekdays,
+        };
+  };
 
   const programBlocks = [
     {
@@ -1182,7 +1255,7 @@ export function ensureThirtyDayWorkoutProgram(state, todayKey = toDateKey()) {
       name: 'Blok B — Full Body Devre',
       subtitle: 'Sabah · 11:00–11:30 · ~15 dk · 5 hareket peş peşe → 1 dk dinlen → 3 tur',
       tag: 'spor',
-      schedule: scheduleFor([0]),
+      schedule: scheduleFor([0], 'p30_sun_b'),
       items: makeBlokBItems('p30_sun_b'),
     },
     {
@@ -1191,7 +1264,7 @@ export function ensureThirtyDayWorkoutProgram(state, todayKey = toDateKey()) {
       name: "Blok A — İlk 50'lik",
       subtitle: 'Sabah · 10:00–10:30 · 5 dk · 2×25 (ilk 50 tekrar)',
       tag: 'spor',
-      schedule: scheduleFor([1, 2, 4, 5]),
+      schedule: scheduleFor([1, 2, 4, 5], 'p30_a_first50'),
       items: makeBlokAItems('p30_a_first50', 2),
     },
     {
@@ -1200,7 +1273,7 @@ export function ensureThirtyDayWorkoutProgram(state, todayKey = toDateKey()) {
       name: 'Blok A — Tamamı',
       subtitle: 'Sabah · 10:00–10:30 · 10 dk · 4×25 (toplam 100 tekrar)',
       tag: 'spor',
-      schedule: scheduleFor([3, 6]),
+      schedule: scheduleFor([3, 6], 'p30_a_full_morning'),
       items: makeBlokAItems('p30_a_full_m', 4),
     },
     {
@@ -1209,7 +1282,7 @@ export function ensureThirtyDayWorkoutProgram(state, todayKey = toDateKey()) {
       name: 'Blok A — Tamamı',
       subtitle: 'Sabah · 11:00–11:30 · 10 dk · 4×25 (Blok B sonrası)',
       tag: 'spor',
-      schedule: scheduleFor([0]),
+      schedule: scheduleFor([0], 'p30_a_full_sun'),
       items: makeBlokAItems('p30_a_full_s', 4),
     },
     {
@@ -1218,7 +1291,7 @@ export function ensureThirtyDayWorkoutProgram(state, todayKey = toDateKey()) {
       name: 'Blok B — Full Body Devre',
       subtitle: 'Öğlen · 13:30–14:30 (veya 18:00) · 15 dk · 5 hareket peş peşe → 1 dk dinlen → 3 tur',
       tag: 'spor',
-      schedule: scheduleFor([3]),
+      schedule: scheduleFor([3], 'p30_wed_b'),
       items: makeBlokBItems('p30_wed_b'),
     },
     {
@@ -1227,7 +1300,7 @@ export function ensureThirtyDayWorkoutProgram(state, todayKey = toDateKey()) {
       name: 'Blok C1 — Alt Vücut',
       subtitle: 'Akşamüstü · 17:30–19:00 · 3 tur (60/45/30 sn · 15 sn geçiş · 60–90 sn dinlenme)',
       tag: 'spor',
-      schedule: scheduleFor([1, 5]),
+      schedule: scheduleFor([1, 5], 'p30_c1'),
       items: makeBlokC1Items('p30_c1'),
     },
     {
@@ -1236,7 +1309,7 @@ export function ensureThirtyDayWorkoutProgram(state, todayKey = toDateKey()) {
       name: 'Blok C2 — Üst Vücut',
       subtitle: 'Akşamüstü · 17:30–19:00 · 3 tur (60/45/30 sn · 15 sn geçiş · 60–90 sn dinlenme)',
       tag: 'spor',
-      schedule: scheduleFor([2, 6]),
+      schedule: scheduleFor([2, 6], 'p30_c2'),
       items: makeBlokC2Items('p30_c2'),
     },
     {
@@ -1245,7 +1318,7 @@ export function ensureThirtyDayWorkoutProgram(state, todayKey = toDateKey()) {
       name: 'Blok A — Kalan 50',
       subtitle: 'Akşamüstü · 17:30–19:00 · 5 dk · 2×25 (C bloğu ile toplam ~30 dk)',
       tag: 'spor',
-      schedule: scheduleFor([1, 2, 5]),
+      schedule: scheduleFor([1, 2, 5], 'p30_a_rem50'),
       items: makeBlokAItems('p30_a_rem50', 2),
     },
     {
@@ -1254,7 +1327,7 @@ export function ensureThirtyDayWorkoutProgram(state, todayKey = toDateKey()) {
       name: 'Blok A — Kalan 50',
       subtitle: 'Akşamüstü · 17:30–19:00 · 5 dk · 2×25 (aktif dinlenme)',
       tag: 'spor',
-      schedule: scheduleFor([4]),
+      schedule: scheduleFor([4], 'p30_a_rem50_thu'),
       items: makeBlokAItems('p30_a_rem50_t', 2),
     },
     {
@@ -1302,5 +1375,196 @@ export function ensureThirtyDayWorkoutProgram(state, todayKey = toDateKey()) {
     startDate: hasAnyLogs ? state.startDate : programStart,
     installedPrograms: [...installed, PROGRAM_30D_ID],
     categories: [...programBlocks, ...existingRemaining],
+  };
+}
+
+export function getScheduledSessionsForDate(state, dateKey) {
+  const groups = new Map();
+  for (const block of state?.categories || []) {
+    if (
+      block.kind !== 'category' ||
+      !isBlockVisibleOnDate(block, dateKey) ||
+      !isValidTimeHHMM(block.schedule?.startTime)
+    ) {
+      continue;
+    }
+    const time = block.schedule.startTime;
+    if (!groups.has(time)) {
+      groups.set(time, []);
+    }
+    groups.get(time).push(block);
+  }
+
+  return [...groups.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([startTime, categories]) => {
+      let durationMinutes = 0;
+      let totalItems = 0;
+      let completedItems = 0;
+      const itemNames = [];
+      const titles = [];
+
+      for (const cat of categories) {
+        const cleanName = cat.name.trim();
+        if (cleanName) titles.push(cleanName);
+        durationMinutes += cat.schedule?.durationMinutes || 15;
+        for (const item of cat.items || []) {
+          totalItems += 1;
+          if (getItemLog(state, dateKey, item.id).done) {
+            completedItems += 1;
+          }
+          const itemName = item.name.trim();
+          if (itemName) itemNames.push(itemName);
+        }
+      }
+
+      return {
+        startTime,
+        durationMinutes,
+        categories,
+        title: titles.join(' + '),
+        totalItems,
+        completedItems,
+        remainingItems: Math.max(0, totalItems - completedItems),
+        itemNames,
+      };
+    });
+}
+
+export function getDueWorkoutReminders(state, now = new Date()) {
+  const cfg = state?.settings;
+  if (!cfg?.reminderEnabled || cfg.reminderMode !== 'workout') return [];
+
+  const today = toDateKey(now);
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+  const sentSet = new Set(Array.isArray(cfg.sentReminderKeys) ? cfg.sentReminderKeys : []);
+  const sessions = getScheduledSessionsForDate(state, today);
+  const due = [];
+
+  for (const session of sessions) {
+    if (session.remainingItems <= 0) continue;
+    const [hh, mm] = session.startTime.split(':').map(Number);
+    const startMinutes = hh * 60 + mm;
+    if (nowMinutes < startMinutes || nowMinutes >= startMinutes + 60) continue;
+
+    const key = `${today}@${session.startTime}`;
+    if (sentSet.has(key)) continue;
+
+    due.push({
+      key,
+      startTime: session.startTime,
+      durationMinutes: session.durationMinutes,
+      title: `${session.startTime} · ${session.title}`,
+      body: `${session.remainingItems} hareket (${session.durationMinutes} dk): ${session.itemNames.slice(0, 4).join(', ')}`,
+      remainingCount: session.remainingItems,
+    });
+  }
+
+  return due;
+}
+
+function escapeIcsText(value) {
+  return String(value ?? '')
+    .replace(/\\/g, '\\\\')
+    .replace(/\r?\n/g, '\\n')
+    .replace(/;/g, '\\;')
+    .replace(/,/g, '\\,');
+}
+
+export function buildWorkoutScheduleIcs(
+  state,
+  {
+    url = 'https://abb248.github.io/dailydoings/',
+    fallbackTime = '21:00',
+    fallbackStartDateKey = toDateKey(),
+  } = {}
+) {
+  const scheduled = (state?.categories || []).filter(
+    (b) =>
+      b.kind === 'category' &&
+      isValidTimeHHMM(b.schedule?.startTime) &&
+      isValidDateKey(b.schedule?.startDate) &&
+      isValidDateKey(b.schedule?.endDate)
+  );
+
+  if (scheduled.length === 0) {
+    return {
+      ics: buildReminderIcs({
+        time: fallbackTime,
+        url,
+        startDateKey: fallbackStartDateKey,
+      }),
+      eventCount: 1,
+    };
+  }
+
+  let minStart = scheduled[0].schedule.startDate;
+  let maxEnd = scheduled[0].schedule.endDate;
+  for (const b of scheduled) {
+    if (b.schedule.startDate < minStart) minStart = b.schedule.startDate;
+    if (b.schedule.endDate > maxEnd) maxEnd = b.schedule.endDate;
+  }
+
+  const totalDays = Math.min(90, Math.max(0, diffDays(minStart, maxEnd) + 1));
+  const lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//dailydoings//TR',
+    'CALSCALE:GREGORIAN',
+  ];
+  let eventCount = 0;
+
+  for (let offset = 0; offset < totalDays; offset += 1) {
+    const dateKey = addDays(minStart, offset);
+    const sessions = getScheduledSessionsForDate(state, dateKey);
+    for (const session of sessions) {
+      const [hh, mm] = session.startTime.split(':').map(Number);
+      const start = parseDateKey(dateKey);
+      const end = new Date(
+        start.getFullYear(),
+        start.getMonth(),
+        start.getDate(),
+        hh,
+        mm + session.durationMinutes,
+        0
+      );
+      const dtStart = `${dateKey.replace(/-/g, '')}T${pad2(hh)}${pad2(mm)}00`;
+      const dtEnd = `${toDateKey(end).replace(/-/g, '')}T${pad2(end.getHours())}${pad2(end.getMinutes())}00`;
+
+      lines.push(
+        'BEGIN:VEVENT',
+        `UID:dailydoings-${dateKey}-${session.startTime.replace(':', '')}@abb248.github.io`,
+        `DTSTAMP:${dtStart}Z`,
+        `DTSTART:${dtStart}`,
+        `DTEND:${dtEnd}`,
+        `SUMMARY:${escapeIcsText(`${session.title} (${session.durationMinutes} dk)`)}`,
+        `DESCRIPTION:${escapeIcsText(session.itemNames.join(', '))}`,
+        `URL:${url}`,
+        'BEGIN:VALARM',
+        'TRIGGER:PT0M',
+        'ACTION:DISPLAY',
+        `DESCRIPTION:${escapeIcsText(`${session.startTime} · ${session.title}`)}`,
+        'END:VALARM',
+        'END:VEVENT'
+      );
+      eventCount += 1;
+    }
+  }
+
+  if (eventCount === 0) {
+    return {
+      ics: buildReminderIcs({
+        time: fallbackTime,
+        url,
+        startDateKey: fallbackStartDateKey,
+      }),
+      eventCount: 1,
+    };
+  }
+
+  lines.push('END:VCALENDAR');
+  return {
+    ics: lines.join('\r\n'),
+    eventCount,
   };
 }

@@ -17,6 +17,7 @@ import {
   addNoteBlock,
   adjustItemCount,
   buildReminderIcs,
+  buildWorkoutScheduleIcs,
   createCategoryWithOptions,
   deleteCategory,
   deleteItem,
@@ -27,8 +28,10 @@ import {
   formatShortTurkishDate,
   formatTurkishDate,
   getDayStats,
+  getDueWorkoutReminders,
   getItemLog,
   getMonthGrid,
+  getScheduledSessionsForDate,
   getTagMeta,
   getWeekDates,
   hasActivityOnDate,
@@ -189,10 +192,14 @@ const setDragEnabledEl = document.getElementById('set-drag-enabled');
 const setConfirmDeleteEl = document.getElementById('set-confirm-delete');
 const setReducedMotionEl = document.getElementById('set-reduced-motion');
 const setReminderEnabledEl = document.getElementById('set-reminder-enabled');
+const setReminderModeEl = document.getElementById('set-reminder-mode');
+const reminderScheduleSummaryEl = document.getElementById('reminder-schedule-summary');
+const reminderTimeRowEl = document.getElementById('reminder-time-row');
 const setReminderTimeEl = document.getElementById('set-reminder-time');
 const btnTestNotificationEl = document.getElementById('btn-test-notification');
 const bellIconEl = document.getElementById('bell-icon');
 const btnDownloadIcsEl = document.getElementById('btn-download-ics');
+const downloadIcsLabelEl = document.getElementById('download-ics-label');
 const reminderStatusEl = document.getElementById('reminder-status');
 const setStartDateEl = document.getElementById('set-start-date');
 const btnExportJsonEl = document.getElementById('btn-export-json');
@@ -1373,6 +1380,20 @@ function syncSettingsUI() {
   setSwitchValue(setConfirmDeleteEl, cfg.confirmDelete);
   setSwitchValue(setReducedMotionEl, cfg.reducedMotion);
   setSwitchValue(setReminderEnabledEl, cfg.reminderEnabled);
+  setSegmentedValue(setReminderModeEl, cfg.reminderMode);
+  reminderTimeRowEl.classList.toggle('hidden', cfg.reminderMode === 'workout');
+  reminderScheduleSummaryEl.classList.toggle('hidden', cfg.reminderMode !== 'workout');
+  if (cfg.reminderMode === 'workout') {
+    const todaySessions = getScheduledSessionsForDate(state, todayKey);
+    const todayTimes = todaySessions.map((s) => s.startTime).join(', ');
+    reminderScheduleSummaryEl.textContent = todayTimes
+      ? `Bugün: ${todayTimes} · Program: 10:00, 11:00 (Paz), 13:30 (Çar), 17:30`
+      : 'Program saatleri: 10:00, 11:00 (Paz), 13:30 (Çar), 17:30';
+  }
+  downloadIcsLabelEl.textContent =
+    cfg.reminderMode === 'workout'
+      ? 'Antrenman takvimi (.ics)'
+      : 'iPhone Takvim (.ics)';
   setReminderTimeEl.value = cfg.reminderTime;
 
   setStartDateEl.value = state.startDate;
@@ -1436,6 +1457,7 @@ function initSettingsEvents() {
   bindSwitch(setDragEnabledEl, 'dragEnabled');
   bindSwitch(setConfirmDeleteEl, 'confirmDelete');
   bindSwitch(setReducedMotionEl, 'reducedMotion');
+  bindSegmented(setReminderModeEl, 'reminderMode');
 
   setReminderEnabledEl.addEventListener('click', async () => {
     const nextEnabled = !state.settings.reminderEnabled;
@@ -1479,30 +1501,59 @@ function initSettingsEvents() {
   });
 
   btnTestNotificationEl.addEventListener('click', async () => {
-    const ok = await sendAppNotification(
-      'dailydoings',
-      'Günlük rutinlerini kontrol etme zamanı'
-    );
+    let title = 'dailydoings';
+    let body = 'Günlük rutinlerini kontrol etme zamanı';
+    if (state.settings?.reminderMode === 'workout') {
+      const todaySessions = getScheduledSessionsForDate(state, todayKey);
+      const nextSessions =
+        todaySessions.length > 0
+          ? todaySessions
+          : getScheduledSessionsForDate(state, addDays(todayKey, 1));
+      const preview = nextSessions[0];
+      if (preview) {
+        title = `${preview.startTime} · ${preview.title}`;
+        body = `${preview.totalItems} hareket (${preview.durationMinutes} dk): ${preview.itemNames.slice(0, 4).join(', ')}`;
+      }
+    }
+    const ok = await sendAppNotification(title, body, 'dailydoings-test');
     reminderStatusEl.textContent = ok
       ? 'Test bildirimi gönderildi'
       : 'Bildirim izni yok — iPhone için Ana Ekrana Ekle veya .ics kullan';
   });
 
   btnDownloadIcsEl.addEventListener('click', () => {
-    const ics = buildReminderIcs({
-      time: state.settings.reminderTime,
-      url: 'https://abb248.github.io/dailydoings/',
-      startDateKey: todayKey,
-    });
-    const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+    const isWorkout = state.settings?.reminderMode === 'workout';
+    let icsContent;
+    let fileName;
+    let statusMsg;
+
+    if (isWorkout) {
+      const result = buildWorkoutScheduleIcs(state, {
+        url: 'https://abb248.github.io/dailydoings/',
+        fallbackTime: state.settings.reminderTime,
+        fallbackStartDateKey: todayKey,
+      });
+      icsContent = result.ics;
+      fileName = 'dailydoings-antrenman-alarmlari.ics';
+      statusMsg = `${result.eventCount} antrenman alarmı indirildi — açıp Hepsini Ekle de`;
+    } else {
+      icsContent = buildReminderIcs({
+        time: state.settings.reminderTime,
+        url: 'https://abb248.github.io/dailydoings/',
+        startDateKey: todayKey,
+      });
+      fileName = 'dailydoings-hatirlatici.ics';
+      statusMsg = 'Takvim dosyası indirildi — açıp Ekle diyerek günlük alarm kur';
+    }
+
+    const blob = new Blob([icsContent], { type: 'text/calendar;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'dailydoings-hatirlatici.ics';
+    link.download = fileName;
     link.click();
     URL.revokeObjectURL(url);
-    reminderStatusEl.textContent =
-      'Takvim dosyası indirildi — açıp Ekle diyerek günlük alarm kur';
+    reminderStatusEl.textContent = statusMsg;
   });
 
   setDefaultSetsEl.addEventListener('input', (e) => {
@@ -1532,7 +1583,7 @@ function initSettingsEvents() {
   });
 }
 
-async function sendAppNotification(title, body) {
+async function sendAppNotification(title, body, tag = 'dailydoings-daily') {
   if (!('Notification' in window)) return false;
   let perm = Notification.permission;
   if (perm === 'default') {
@@ -1552,7 +1603,7 @@ async function sendAppNotification(title, body) {
           body,
           icon: './icons/icon-192.png',
           badge: './icons/icon-192.png',
-          tag: 'dailydoings-daily',
+          tag,
         });
         return true;
       }
@@ -1566,6 +1617,33 @@ async function sendAppNotification(title, body) {
 
 async function checkDailyReminder() {
   const now = new Date();
+  if (state.settings?.reminderMode === 'workout') {
+    const dueList = getDueWorkoutReminders(state, now);
+    if (dueList.length === 0) return;
+
+    const newlySent = [];
+    for (const due of dueList) {
+      const sent = await sendAppNotification(
+        due.title,
+        due.body,
+        `dailydoings-${due.key}`
+      );
+      if (sent) newlySent.push(due.key);
+    }
+
+    if (newlySent.length > 0) {
+      const existing = Array.isArray(state.settings.sentReminderKeys)
+        ? state.settings.sentReminderKeys
+        : [];
+      commitState(
+        updateSettings(state, {
+          sentReminderKeys: [...existing, ...newlySent],
+        })
+      );
+    }
+    return;
+  }
+
   if (!shouldTriggerReminder(state, now)) return;
   const stats = getDayStats(state, toDateKey(now));
   const remaining = stats.total - stats.completed;

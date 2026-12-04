@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dailydoings-v9';
+const CACHE_NAME = 'dailydoings-v10';
 
 const ASSETS = [
   './',

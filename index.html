@@ -444,15 +444,24 @@
           <div class="setting-row">
             <div class="setting-info">
               <span class="setting-title">Günlük hatırlatma</span>
-              <span class="setting-desc">Tamamlanmamış rutinler için bildirim</span>
+              <span class="setting-desc">Antrenman başlangıç saatlerinde veya sabit saatte uyar</span>
             </div>
             <button id="set-reminder-enabled" type="button" class="switch" role="switch" aria-checked="false" aria-label="Günlük hatırlatma"></button>
           </div>
 
-          <div class="setting-row">
+          <div class="field-group">
+            <span class="field-label">Hatırlatma zamanı</span>
+            <div id="set-reminder-mode" class="segmented-control" role="radiogroup" aria-label="Hatırlatma zamanı">
+              <button type="button" class="seg-btn" data-value="workout">Antrenman saatleri</button>
+              <button type="button" class="seg-btn" data-value="daily">Sabit saat</button>
+            </div>
+            <p id="reminder-schedule-summary" class="field-hint"></p>
+          </div>
+
+          <div id="reminder-time-row" class="setting-row">
             <div class="setting-info">
               <span class="setting-title">Hatırlatma saati</span>
-              <span class="setting-desc">Günlük bildirim ve takvim alarm saati</span>
+              <span class="setting-desc">Sabit bildirim ve takvim alarm saati</span>
             </div>
             <input id="set-reminder-time" class="field-input time-input tabular" type="time" value="21:00" aria-label="Hatırlatma saati">
           </div>
@@ -463,7 +472,7 @@
               <span>Test bildirimi</span>
             </button>
             <button id="btn-download-ics" type="button" class="btn-secondary">
-              <span>iPhone Takvim (.ics)</span>
+              <span id="download-ics-label">Antrenman takvimi (.ics)</span>
             </button>
           </div>
 

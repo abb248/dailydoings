@@ -11,6 +11,7 @@ import {
   addNoteBlock,
   adjustItemCount,
   buildReminderIcs,
+  buildWorkoutScheduleIcs,
   createCategoryWithOptions,
   deleteCategory,
   deleteNoteBlock,
@@ -18,9 +19,11 @@ import {
   ensureThirtyDayWorkoutProgram,
   exportStateJson,
   getDayStats,
+  getDueWorkoutReminders,
   getItemLog,
   getMonthGrid,
   getNextSaturdayKey,
+  getScheduledSessionsForDate,
   getTagMeta,
   getWeekDates,
   hasActivityOnDate,
@@ -483,6 +486,8 @@ test('ensureThirtyDayWorkoutProgram schedules exact 30-day blocks, preserves use
     startDate: '2026-12-05',
     endDate: '2027-01-03',
     weekdays: [2, 6],
+    startTime: '17:30',
+    durationMinutes: 25,
   });
   assert.equal(c2.items[0].spec, '60/45/30 sn');
 
@@ -492,4 +497,160 @@ test('ensureThirtyDayWorkoutProgram schedules exact 30-day blocks, preserves use
     imported.categories.find((b) => b.id === 'p30_sun_b').items[4].spec,
     '3 × 30 sn'
   );
+});
+
+test('ensureThirtyDayWorkoutProgram backfills startTime on legacy workout-30d-v1 blocks without duplicating', () => {
+  const storage = createMemoryStorage();
+  let state = ensureThirtyDayWorkoutProgram(
+    loadState(storage, '2026-12-04'),
+    '2026-12-04'
+  );
+
+  // Strip startTime & durationMinutes to simulate an already-installed state from 2aca5ca
+  state = {
+    ...state,
+    categories: state.categories.map((b) => {
+      if (b.kind !== 'category' || !b.schedule) return b;
+      const { startDate, endDate, weekdays } = b.schedule;
+      return { ...b, schedule: { startDate, endDate, weekdays } };
+    }),
+  };
+
+  const countBefore = state.categories.length;
+  const backfilled = ensureThirtyDayWorkoutProgram(state, '2026-12-04');
+  assert.notEqual(backfilled, state);
+  assert.equal(backfilled.categories.length, countBefore);
+  assert.equal(
+    backfilled.categories.find((b) => b.id === 'p30_c2').schedule.startTime,
+    '17:30'
+  );
+  assert.equal(
+    backfilled.categories.find((b) => b.id === 'p30_sun_b').schedule.durationMinutes,
+    15
+  );
+
+  // Already backfilled -> returns exact same reference
+  assert.equal(ensureThirtyDayWorkoutProgram(backfilled, '2026-12-04'), backfilled);
+});
+
+test('getScheduledSessionsForDate merges blocks sharing a start time across weekdays', () => {
+  const storage = createMemoryStorage();
+  const state = ensureThirtyDayWorkoutProgram(
+    loadState(storage, '2026-12-04'),
+    '2026-12-04'
+  );
+
+  const sat = getScheduledSessionsForDate(state, '2026-12-05');
+  assert.deepEqual(
+    sat.map((s) => [s.startTime, s.durationMinutes]),
+    [
+      ['10:00', 10],
+      ['17:30', 25],
+    ]
+  );
+
+  const sun = getScheduledSessionsForDate(state, '2026-12-06');
+  assert.deepEqual(
+    sun.map((s) => [s.startTime, s.durationMinutes, s.title]),
+    [['11:00', 25, 'Blok B — Full Body Devre + Blok A — Tamamı']]
+  );
+
+  const mon = getScheduledSessionsForDate(state, '2026-12-07');
+  assert.deepEqual(
+    mon.map((s) => [s.startTime, s.durationMinutes]),
+    [
+      ['10:00', 5],
+      ['17:30', 30],
+    ]
+  );
+
+  const wed = getScheduledSessionsForDate(state, '2026-12-09');
+  assert.deepEqual(
+    wed.map((s) => [s.startTime, s.durationMinutes]),
+    [
+      ['10:00', 10],
+      ['13:30', 15],
+    ]
+  );
+
+  const thu = getScheduledSessionsForDate(state, '2026-12-10');
+  assert.deepEqual(
+    thu.map((s) => [s.startTime, s.durationMinutes]),
+    [
+      ['10:00', 5],
+      ['17:30', 5],
+    ]
+  );
+});
+
+test('getDueWorkoutReminders enforces 60m start window, completion, and dedupe keys', () => {
+  const storage = createMemoryStorage();
+  let state = ensureThirtyDayWorkoutProgram(
+    loadState(storage, '2026-12-04'),
+    '2026-12-04'
+  );
+  state = updateSettings(state, { reminderEnabled: true, reminderMode: 'workout' });
+
+  // Before 10:00 -> empty
+  assert.equal(
+    getDueWorkoutReminders(state, new Date(2026, 11, 5, 9, 59, 0)).length,
+    0
+  );
+
+  // At 10:00 -> 10:00 session due
+  const dueAt10 = getDueWorkoutReminders(state, new Date(2026, 11, 5, 10, 0, 0));
+  assert.equal(dueAt10.length, 1);
+  assert.equal(dueAt10[0].key, '2026-12-05@10:00');
+
+  // Within 60m window (10:30) -> still due
+  assert.equal(
+    getDueWorkoutReminders(state, new Date(2026, 11, 5, 10, 30, 0)).length,
+    1
+  );
+
+  // Past 60m window (11:00) -> empty
+  assert.equal(
+    getDueWorkoutReminders(state, new Date(2026, 11, 5, 11, 0, 0)).length,
+    0
+  );
+
+  // Already sent -> empty
+  const alreadySent = updateSettings(state, {
+    sentReminderKeys: ['2026-12-05@10:00'],
+  });
+  assert.equal(
+    getDueWorkoutReminders(alreadySent, new Date(2026, 11, 5, 10, 15, 0)).length,
+    0
+  );
+
+  // All items in 10:00 session completed -> empty
+  const morningCat = state.categories.find((b) => b.id === 'p30_a_full_morning');
+  let completedState = state;
+  for (const item of morningCat.items) {
+    completedState = toggleItemDone(completedState, '2026-12-05', item.id);
+  }
+  assert.equal(
+    getDueWorkoutReminders(completedState, new Date(2026, 11, 5, 10, 5, 0)).length,
+    0
+  );
+});
+
+test('buildWorkoutScheduleIcs emits 55 30-day session events with alarms and falls back when empty', () => {
+  const storage = createMemoryStorage();
+  const baseState = loadState(storage, '2026-12-04');
+  const fallback = buildWorkoutScheduleIcs(baseState, {
+    fallbackTime: '09:15',
+    fallbackStartDateKey: '2026-12-04',
+  });
+  assert.equal(fallback.eventCount, 1);
+  assert.match(fallback.ics, /DTSTART:20261204T091500/);
+
+  const programState = ensureThirtyDayWorkoutProgram(baseState, '2026-12-04');
+  const result = buildWorkoutScheduleIcs(programState);
+  assert.equal(result.eventCount, 55);
+  assert.match(result.ics, /DTSTART:20261205T100000/);
+  assert.match(result.ics, /DTSTART:20261205T173000/);
+  assert.match(result.ics, /DTSTART:20261206T110000/);
+  assert.match(result.ics, /DTSTART:20261209T133000/);
+  assert.match(result.ics, /TRIGGER:PT0M/);
 });
