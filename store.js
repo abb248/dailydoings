@@ -1,4 +1,5 @@
 export const STORAGE_KEY = 'dailydoings:v1';
+export const PROGRAM_30D_ID = 'workout-30d-v1';
 
 export const TAGS = [
   {
@@ -332,6 +333,7 @@ export function createInitialState(todayKey = toDateKey()) {
   return {
     version: 1,
     startDate: todayKey,
+    installedPrograms: [],
     settings: { ...DEFAULT_SETTINGS },
     categories: [
       {
@@ -375,19 +377,41 @@ function isValidDateKey(value) {
   return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
 }
 
+function normalizeSchedule(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const out = {};
+  if (isValidDateKey(raw.startDate)) {
+    out.startDate = raw.startDate;
+  }
+  if (isValidDateKey(raw.endDate)) {
+    out.endDate = raw.endDate;
+  }
+  if (Array.isArray(raw.weekdays)) {
+    const unique = [...new Set(raw.weekdays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))];
+    if (unique.length > 0) {
+      out.weekdays = unique;
+    }
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
 function normalizeState(raw, fallbackTodayKey) {
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.categories)) {
     return null;
   }
 
   const startDate = isValidDateKey(raw.startDate) ? raw.startDate : fallbackTodayKey;
+  const installedPrograms = Array.isArray(raw.installedPrograms)
+    ? raw.installedPrograms.filter((x) => typeof x === 'string')
+    : [];
   const settings = normalizeSettings(raw.settings);
   const categories = raw.categories
     .filter((c) => c && typeof c === 'object' && typeof c.id === 'string')
     .map((c) => {
+      const schedule = normalizeSchedule(c.schedule);
       if (c.kind === 'note') {
         const scope = c.scope === 'daily' ? 'daily' : 'global';
-        return {
+        const noteBlock = {
           id: c.id,
           kind: 'note',
           title: typeof c.title === 'string' ? c.title : '',
@@ -400,8 +424,11 @@ function normalizeState(raw, fallbackTodayKey) {
               ? fallbackTodayKey
               : null,
         };
+        if (schedule) noteBlock.schedule = schedule;
+        return noteBlock;
       }
-      return {
+      const subtitle = typeof c.subtitle === 'string' ? c.subtitle.trim() : '';
+      const catBlock = {
         id: c.id,
         kind: 'category',
         name: typeof c.name === 'string' ? c.name : '',
@@ -409,16 +436,24 @@ function normalizeState(raw, fallbackTodayKey) {
         items: Array.isArray(c.items)
           ? c.items
               .filter((it) => it && typeof it === 'object' && typeof it.id === 'string')
-              .map((it) => ({
-                id: it.id,
-                name: typeof it.name === 'string' ? it.name : '',
-                note: typeof it.note === 'string' ? it.note : '',
-                sets: clampCount(it.sets ?? 0),
-                reps: clampCount(it.reps ?? 0),
-                minutes: clampCount(it.minutes ?? 0),
-              }))
+              .map((it) => {
+                const spec = typeof it.spec === 'string' ? it.spec.trim() : '';
+                const normalizedItem = {
+                  id: it.id,
+                  name: typeof it.name === 'string' ? it.name : '',
+                  note: typeof it.note === 'string' ? it.note : '',
+                  sets: clampCount(it.sets ?? 0),
+                  reps: clampCount(it.reps ?? 0),
+                  minutes: clampCount(it.minutes ?? 0),
+                };
+                if (spec) normalizedItem.spec = spec;
+                return normalizedItem;
+              })
           : [],
       };
+      if (subtitle) catBlock.subtitle = subtitle;
+      if (schedule) catBlock.schedule = schedule;
+      return catBlock;
     });
 
   const logs = {};
@@ -445,6 +480,7 @@ function normalizeState(raw, fallbackTodayKey) {
   return {
     version: 1,
     startDate,
+    installedPrograms,
     settings,
     categories,
     logs,
@@ -502,9 +538,19 @@ export function setStartDate(state, dateKey) {
 
 export function isBlockVisibleOnDate(block, dateKey) {
   if (!block) return false;
-  if (block.kind !== 'note') return true;
-  if (block.scope !== 'daily') return true;
-  return block.dateKey === dateKey;
+  if (block.kind === 'note' && block.scope === 'daily' && block.dateKey !== dateKey) {
+    return false;
+  }
+  const schedule = block.schedule;
+  if (schedule) {
+    if (schedule.startDate && dateKey < schedule.startDate) return false;
+    if (schedule.endDate && dateKey > schedule.endDate) return false;
+    if (Array.isArray(schedule.weekdays) && schedule.weekdays.length > 0) {
+      const dow = parseDateKey(dateKey).getDay();
+      if (!schedule.weekdays.includes(dow)) return false;
+    }
+  }
+  return true;
 }
 
 function buildDefaultItem(tagId, settings = DEFAULT_SETTINGS) {
@@ -840,7 +886,7 @@ export function getDayStats(state, dateKey) {
   const byCategory = {};
 
   for (const cat of state.categories) {
-    if (cat.kind === 'note') continue;
+    if (cat.kind === 'note' || !isBlockVisibleOnDate(cat, dateKey)) continue;
     const catTotal = cat.items.length;
     let catCompleted = 0;
     for (const item of cat.items) {
@@ -865,7 +911,7 @@ export function hasActivityOnDate(state, dateKey) {
   const dayMap = state.logs?.[dateKey];
   if (!dayMap) return false;
   for (const cat of state.categories) {
-    if (cat.kind === 'note') continue;
+    if (cat.kind === 'note' || !isBlockVisibleOnDate(cat, dateKey)) continue;
     for (const item of cat.items) {
       if (dayMap[item.id]?.done) return true;
     }
@@ -946,4 +992,315 @@ export function buildReminderIcs({
     'END:VEVENT',
     'END:VCALENDAR',
   ].join('\r\n');
+}
+
+export function getNextSaturdayKey(todayKey = toDateKey()) {
+  const d = parseDateKey(todayKey);
+  const dow = d.getDay();
+  if (dow === 6) return todayKey;
+  return addDays(todayKey, (6 - dow + 7) % 7);
+}
+
+function makeBlokAItems(prefix, sets) {
+  return [
+    {
+      id: `${prefix}_neck`,
+      name: 'Neck Curls (Boyun Bükme)',
+      note: 'Sırtüstü yat, başını yerden hafifçe kaldırıp çeneni göğsüne yaklaştır. Yavaş ve kontrollü yap, savurma. (100 tekrarı 4×25 veya 50+50 böl)',
+      sets,
+      reps: 25,
+      minutes: 0,
+    },
+    {
+      id: `${prefix}_scap`,
+      name: 'Scapular Push-ups (Kürek Kemiği Şınavı)',
+      note: 'Şınav pozisyonunda dirsekleri hiç bükmeden sadece kürek kemiklerini birbirine yaklaştırıp geri it. Omuz sağlığı ve dik duruş için.',
+      sets,
+      reps: 25,
+      minutes: 0,
+    },
+    {
+      id: `${prefix}_cat`,
+      name: 'Cat-Cows (Kedi-İnek)',
+      note: 'Dört ayak üzerinde sırtı kambur yapıp (nefes ver) ardından beli hafifçe çukurlaştır (nefes al). Omurgayı açar.',
+      sets,
+      reps: 25,
+      minutes: 0,
+    },
+  ];
+}
+
+function makeBlokBItems(prefix) {
+  return [
+    {
+      id: `${prefix}_push`,
+      name: 'Push-ups (Şınav)',
+      note: 'Vücut plank gibi düz, bel çökmesin. 5 hareketi ara vermeden peş peşe yap → 1 dk dinlen → toplam 3 tur (270 tekrar + 90 sn statik tutuş).',
+      sets: 3,
+      reps: 20,
+      minutes: 0,
+    },
+    {
+      id: `${prefix}_squat`,
+      name: 'Squats',
+      note: 'Uyluklar yere paralel, topuklar yerden kalkmasın. 5 hareket peş peşe → 1 dk dinlen → 3 tur.',
+      sets: 3,
+      reps: 20,
+      minutes: 0,
+    },
+    {
+      id: `${prefix}_leg`,
+      name: 'Leg Raises (Bacak Kaldırma)',
+      note: 'Sırtüstü, bacaklar düz; bel boşluğu yere yapışık kalacak. 5 hareket peş peşe → 1 dk dinlen → 3 tur.',
+      sets: 3,
+      reps: 10,
+      minutes: 0,
+    },
+    {
+      id: `${prefix}_climb`,
+      name: 'Mountain Climbers (Dağ Tırmanışı)',
+      note: 'Eller sabit, dizleri hızla göğse çek (sağ+sol=2 say). 5 hareket peş peşe → 1 dk dinlen → 3 tur.',
+      sets: 3,
+      reps: 40,
+      minutes: 0,
+    },
+    {
+      id: `${prefix}_hollow`,
+      name: 'Hollow Hold (Muz Duruşu)',
+      note: 'Sırtüstü, bel yere tam basılı, kollar geride bacaklar düz ve yerden hafif yukarıda 30 sn sabit tut. 3 tur = 90 sn statik tutuş.',
+      sets: 3,
+      reps: 30,
+      minutes: 0,
+      spec: '3 × 30 sn',
+    },
+  ];
+}
+
+function makeBlokC1Items(prefix) {
+  return [
+    {
+      id: `${prefix}_airsquat`,
+      name: 'Air Squats',
+      note: 'Vücut ağırlığıyla seri squat. 1. Tur 60 sn · 2. Tur 45 sn · 3. Tur 30 sn. Hareketler arası 15 sn geçiş, turlar arası 60–90 sn dinlenme.',
+      sets: 3,
+      reps: 60,
+      minutes: 0,
+      spec: '60/45/30 sn',
+    },
+    {
+      id: `${prefix}_lunge`,
+      name: 'Reverse Lunge',
+      note: 'Geriye adım atıp dizini yere yaklaştır, geri dön (sağ-sol değişimli). 1. Tur 60 sn · 2. Tur 45 sn · 3. Tur 30 sn · 15 sn geçiş · 60–90 sn dinlenme.',
+      sets: 3,
+      reps: 60,
+      minutes: 0,
+      spec: '60/45/30 sn',
+    },
+    {
+      id: `${prefix}_split`,
+      name: 'Split Squat',
+      note: 'Ayaklar önde-arkada sabit kalır, sadece aşağı-yukarı inip kalkarsın (sürenin yarısı sağ, yarısı sol bacak). 1. Tur 60 sn · 2. Tur 45 sn · 3. Tur 30 sn.',
+      sets: 3,
+      reps: 60,
+      minutes: 0,
+      spec: '60/45/30 sn',
+    },
+    {
+      id: `${prefix}_bridge`,
+      name: 'Single Leg Glute Bridges',
+      note: 'Sırtüstü, tek ayak yerde diğeri havada; kalçayı yukarı sık (sürenin yarısı sağ, yarısı sol). 1. Tur 60 sn · 2. Tur 45 sn · 3. Tur 30 sn.',
+      sets: 3,
+      reps: 60,
+      minutes: 0,
+      spec: '60/45/30 sn',
+    },
+  ];
+}
+
+function makeBlokC2Items(prefix) {
+  return [
+    {
+      id: `${prefix}_push`,
+      name: 'Push-ups',
+      note: 'Klasik şınav; yorulunca diz üstüne geçip süreyi tamamla. 1. Tur 60 sn · 2. Tur 45 sn · 3. Tur 30 sn. Hareketler arası 15 sn geçiş, turlar arası 60–90 sn dinlenme.',
+      sets: 3,
+      reps: 60,
+      minutes: 0,
+      spec: '60/45/30 sn',
+    },
+    {
+      id: `${prefix}_taps`,
+      name: 'Alternating Shoulder Taps',
+      note: 'Şınav pozisyonunda kalçayı sallamadan sağ elle sol omza, sol elle sağ omza dokun. 1. Tur 60 sn · 2. Tur 45 sn · 3. Tur 30 sn.',
+      sets: 3,
+      reps: 60,
+      minutes: 0,
+      spec: '60/45/30 sn',
+    },
+    {
+      id: `${prefix}_pike`,
+      name: 'Pike Push-up (Omuz Şınavı)',
+      note: 'Kalçayı yukarı kaldırıp vücudu ters "V" yap, başını ellerinin biraz önüne indirip it (omuz odaklı). 1. Tur 60 sn · 2. Tur 45 sn · 3. Tur 30 sn.',
+      sets: 3,
+      reps: 60,
+      minutes: 0,
+      spec: '60/45/30 sn',
+    },
+    {
+      id: `${prefix}_dips`,
+      name: 'Dips on a Chair (Sandalye Dips)',
+      note: 'Sağlam bir sandalyeye ellerini koy, kalçayı indirip kaldır (arka kol/triceps). 1. Tur 60 sn · 2. Tur 45 sn · 3. Tur 30 sn.',
+      sets: 3,
+      reps: 60,
+      minutes: 0,
+      spec: '60/45/30 sn',
+    },
+  ];
+}
+
+export function ensureThirtyDayWorkoutProgram(state, todayKey = toDateKey()) {
+  const installed = Array.isArray(state.installedPrograms)
+    ? state.installedPrograms
+    : [];
+  if (installed.includes(PROGRAM_30D_ID)) {
+    return state;
+  }
+
+  const programStart = getNextSaturdayKey(todayKey);
+  const programEnd = addDays(programStart, 29);
+
+  const scheduleFor = (weekdays) => ({
+    startDate: programStart,
+    endDate: programEnd,
+    weekdays,
+  });
+
+  const programBlocks = [
+    {
+      id: 'p30_sun_b',
+      kind: 'category',
+      name: 'Blok B — Full Body Devre',
+      subtitle: 'Sabah · 11:00–11:30 · ~15 dk · 5 hareket peş peşe → 1 dk dinlen → 3 tur',
+      tag: 'spor',
+      schedule: scheduleFor([0]),
+      items: makeBlokBItems('p30_sun_b'),
+    },
+    {
+      id: 'p30_a_first50',
+      kind: 'category',
+      name: "Blok A — İlk 50'lik",
+      subtitle: 'Sabah · 10:00–10:30 · 5 dk · 2×25 (ilk 50 tekrar)',
+      tag: 'spor',
+      schedule: scheduleFor([1, 2, 4, 5]),
+      items: makeBlokAItems('p30_a_first50', 2),
+    },
+    {
+      id: 'p30_a_full_morning',
+      kind: 'category',
+      name: 'Blok A — Tamamı',
+      subtitle: 'Sabah · 10:00–10:30 · 10 dk · 4×25 (toplam 100 tekrar)',
+      tag: 'spor',
+      schedule: scheduleFor([3, 6]),
+      items: makeBlokAItems('p30_a_full_m', 4),
+    },
+    {
+      id: 'p30_a_full_sun',
+      kind: 'category',
+      name: 'Blok A — Tamamı',
+      subtitle: 'Sabah · 11:00–11:30 · 10 dk · 4×25 (Blok B sonrası)',
+      tag: 'spor',
+      schedule: scheduleFor([0]),
+      items: makeBlokAItems('p30_a_full_s', 4),
+    },
+    {
+      id: 'p30_wed_b',
+      kind: 'category',
+      name: 'Blok B — Full Body Devre',
+      subtitle: 'Öğlen · 13:30–14:30 (veya 18:00) · 15 dk · 5 hareket peş peşe → 1 dk dinlen → 3 tur',
+      tag: 'spor',
+      schedule: scheduleFor([3]),
+      items: makeBlokBItems('p30_wed_b'),
+    },
+    {
+      id: 'p30_c1',
+      kind: 'category',
+      name: 'Blok C1 — Alt Vücut',
+      subtitle: 'Akşamüstü · 17:30–19:00 · 3 tur (60/45/30 sn · 15 sn geçiş · 60–90 sn dinlenme)',
+      tag: 'spor',
+      schedule: scheduleFor([1, 5]),
+      items: makeBlokC1Items('p30_c1'),
+    },
+    {
+      id: 'p30_c2',
+      kind: 'category',
+      name: 'Blok C2 — Üst Vücut',
+      subtitle: 'Akşamüstü · 17:30–19:00 · 3 tur (60/45/30 sn · 15 sn geçiş · 60–90 sn dinlenme)',
+      tag: 'spor',
+      schedule: scheduleFor([2, 6]),
+      items: makeBlokC2Items('p30_c2'),
+    },
+    {
+      id: 'p30_a_rem50',
+      kind: 'category',
+      name: 'Blok A — Kalan 50',
+      subtitle: 'Akşamüstü · 17:30–19:00 · 5 dk · 2×25 (C bloğu ile toplam ~30 dk)',
+      tag: 'spor',
+      schedule: scheduleFor([1, 2, 5]),
+      items: makeBlokAItems('p30_a_rem50', 2),
+    },
+    {
+      id: 'p30_a_rem50_thu',
+      kind: 'category',
+      name: 'Blok A — Kalan 50',
+      subtitle: 'Akşamüstü · 17:30–19:00 · 5 dk · 2×25 (aktif dinlenme)',
+      tag: 'spor',
+      schedule: scheduleFor([4]),
+      items: makeBlokAItems('p30_a_rem50_t', 2),
+    },
+    {
+      id: 'p30_sun_rest',
+      kind: 'note',
+      title: 'Akşamüstü · Dinlenme',
+      content: 'Pazar akşamüstü tam dinlenme. 11:00–11:30 Blok B + Blok A tamamlandıysa bugün başka antrenman yok.',
+      scope: 'global',
+      dateKey: null,
+      schedule: scheduleFor([0]),
+    },
+  ];
+
+  if (todayKey < programStart) {
+    programBlocks.unshift({
+      id: 'p30_intro_note',
+      kind: 'note',
+      title: '30 Günlük Program · Yarın başlıyor',
+      content: 'Cumartesi 10:00 Blok A (Tamamı) ve 17:30 Blok C2 (Üst Vücut) ile 1. Gün başlıyor. Yarınki programı görmek için sola kaydır veya Cmt gününe dokun.',
+      scope: 'daily',
+      dateKey: todayKey,
+    });
+  }
+
+  const hasPushupLog = Object.values(state.logs || {}).some(
+    (dayMap) => Boolean(dayMap?.seed_pushup)
+  );
+  const existingRemaining = (state.categories || []).filter((block) => {
+    if (
+      block.id === 'seed_workout' &&
+      block.items?.length === 1 &&
+      block.items[0].id === 'seed_pushup' &&
+      block.items[0].name === 'Şınav' &&
+      !hasPushupLog
+    ) {
+      return false;
+    }
+    return true;
+  });
+
+  const hasAnyLogs = Object.keys(state.logs || {}).length > 0;
+
+  return {
+    ...state,
+    startDate: hasAnyLogs ? state.startDate : programStart,
+    installedPrograms: [...installed, PROGRAM_30D_ID],
+    categories: [...programBlocks, ...existingRemaining],
+  };
 }

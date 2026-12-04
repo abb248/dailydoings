@@ -719,6 +719,14 @@ button {
   min-height: 48px;
 }
 
+.category-meta {
+  padding: 0 16px 8px 48px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
 .category-meter {
   height: 2px;
   margin: 0 16px 12px;
@@ -1186,6 +1194,22 @@ button {
   font-size: 12px;
   color: var(--text-muted);
   user-select: none;
+}
+
+.item-spec-pill {
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--surface-raised);
+  border: 1px solid var(--hairline);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 /* Counter stepper */

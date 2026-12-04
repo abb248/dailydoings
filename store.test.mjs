@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   DEFAULT_SETTINGS,
+  PROGRAM_30D_ID,
   STORAGE_KEY,
   addCategory,
   addDays,
@@ -14,10 +15,12 @@ import {
   deleteCategory,
   deleteNoteBlock,
   diffDays,
+  ensureThirtyDayWorkoutProgram,
   exportStateJson,
   getDayStats,
   getItemLog,
   getMonthGrid,
+  getNextSaturdayKey,
   getTagMeta,
   getWeekDates,
   hasActivityOnDate,
@@ -361,4 +364,132 @@ test('reminder trigger checks time, completion and daily dedupe, and builds vali
   assert.match(ics, /RRULE:FREQ=DAILY/);
   assert.match(ics, /BEGIN:VALARM/);
   assert.match(ics, /END:VCALENDAR/);
+});
+
+test('getNextSaturdayKey finds Saturday on or after todayKey', () => {
+  assert.equal(getNextSaturdayKey('2026-12-04'), '2026-12-05'); // Fri -> Sat
+  assert.equal(getNextSaturdayKey('2026-12-05'), '2026-12-05'); // Sat -> same Sat
+  assert.equal(getNextSaturdayKey('2026-12-07'), '2026-12-12'); // Mon -> next Sat
+});
+
+test('ensureThirtyDayWorkoutProgram schedules exact 30-day blocks, preserves user data, and round-trips JSON', () => {
+  const storage = createMemoryStorage();
+  let state = loadState(storage, '2026-12-04');
+  // Add a custom user category to ensure it is preserved
+  const custom = createCategoryWithOptions(state, {
+    name: 'Okuma',
+    tag: 'odak',
+    firstItem: { name: 'Kitap', minutes: 20 },
+  });
+  state = custom.state;
+
+  state = ensureThirtyDayWorkoutProgram(state, '2026-12-04');
+  assert.equal(state.installedPrograms.includes(PROGRAM_30D_ID), true);
+  assert.equal(state.startDate, '2026-12-05');
+
+  // Untouched seed_workout is removed; seed_care and custom category remain
+  assert.equal(state.categories.some((b) => b.id === 'seed_workout'), false);
+  assert.equal(state.categories.some((b) => b.id === 'seed_care'), true);
+  assert.equal(state.categories.some((b) => b.id === custom.categoryId), true);
+
+  // Idempotent on second call
+  const again = ensureThirtyDayWorkoutProgram(state, '2026-12-04');
+  assert.equal(again, state);
+
+  const visibleOn = (dateKey) =>
+    state.categories.filter((b) => isBlockVisibleOnDate(b, dateKey));
+  const visibleCatNames = (dateKey) =>
+    visibleOn(dateKey)
+      .filter((b) => b.kind === 'category' && b.id.startsWith('p30_'))
+      .map((b) => b.name);
+
+  // Friday 2026-12-04 (day before start): intro note only, 0 workout categories
+  assert.equal(visibleOn('2026-12-04').some((b) => b.id === 'p30_intro_note'), true);
+  assert.deepEqual(visibleCatNames('2026-12-04'), []);
+  assert.equal(getDayStats(state, '2026-12-04').total, 2); // seed_care (1) + custom (1)
+
+  // Day 1 (Sat 2026-12-05): Blok A Tamamı (3) + Blok C2 Üst Vücut (4) = 7 workout items (+2 existing = 9)
+  assert.deepEqual(visibleCatNames('2026-12-05'), [
+    'Blok A — Tamamı',
+    'Blok C2 — Üst Vücut',
+  ]);
+  assert.equal(getDayStats(state, '2026-12-05').total, 9);
+
+  // Day 2 (Sun 2026-12-06): Blok B (5) + Blok A Tamamı (3) = 8 workout items (+2 = 10) + rest note
+  assert.deepEqual(visibleCatNames('2026-12-06'), [
+    'Blok B — Full Body Devre',
+    'Blok A — Tamamı',
+  ]);
+  assert.equal(visibleOn('2026-12-06').some((b) => b.id === 'p30_sun_rest'), true);
+  assert.equal(getDayStats(state, '2026-12-06').total, 10);
+
+  // Day 3 (Mon 2026-12-07): Blok A İlk 50 (3) + Blok C1 Alt Vücut (4) + Blok A Kalan 50 (3) = 10 workout items (+2 = 12)
+  assert.deepEqual(visibleCatNames('2026-12-07'), [
+    "Blok A — İlk 50'lik",
+    'Blok C1 — Alt Vücut',
+    'Blok A — Kalan 50',
+  ]);
+  assert.equal(getDayStats(state, '2026-12-07').total, 12);
+
+  // Day 4 (Tue 2026-12-08): Blok A İlk 50 (3) + Blok C2 Üst Vücut (4) + Blok A Kalan 50 (3) = 10 workout items (+2 = 12)
+  assert.deepEqual(visibleCatNames('2026-12-08'), [
+    "Blok A — İlk 50'lik",
+    'Blok C2 — Üst Vücut',
+    'Blok A — Kalan 50',
+  ]);
+  assert.equal(getDayStats(state, '2026-12-08').total, 12);
+
+  // Day 5 (Wed 2026-12-09): Blok A Tamamı (3) + Blok B (5) = 8 workout items (+2 = 10)
+  assert.deepEqual(visibleCatNames('2026-12-09'), [
+    'Blok A — Tamamı',
+    'Blok B — Full Body Devre',
+  ]);
+  assert.equal(getDayStats(state, '2026-12-09').total, 10);
+
+  // Day 6 (Thu 2026-12-10): Blok A İlk 50 (3) + Blok A Kalan 50 (3) = 6 workout items (+2 = 8)
+  assert.deepEqual(visibleCatNames('2026-12-10'), [
+    "Blok A — İlk 50'lik",
+    'Blok A — Kalan 50',
+  ]);
+  assert.equal(getDayStats(state, '2026-12-10').total, 8);
+
+  // Day 7 (Fri 2026-12-11): Blok A İlk 50 (3) + Blok C1 Alt Vücut (4) + Blok A Kalan 50 (3) = 10 workout items (+2 = 12)
+  assert.deepEqual(visibleCatNames('2026-12-11'), [
+    "Blok A — İlk 50'lik",
+    'Blok C1 — Alt Vücut',
+    'Blok A — Kalan 50',
+  ]);
+  assert.equal(getDayStats(state, '2026-12-11').total, 12);
+
+  // Day 30 (Sun 2027-01-03): last active day of 30-day program
+  assert.equal(diffDays('2026-12-05', '2027-01-03'), 29);
+  assert.deepEqual(visibleCatNames('2027-01-03'), [
+    'Blok B — Full Body Devre',
+    'Blok A — Tamamı',
+  ]);
+  assert.equal(visibleOn('2027-01-03').some((b) => b.id === 'p30_sun_rest'), true);
+
+  // Day 31 (Mon 2027-01-04): program ended -> 0 workout blocks
+  assert.deepEqual(visibleCatNames('2027-01-04'), []);
+  assert.equal(getDayStats(state, '2027-01-04').total, 2);
+
+  // Round-trip saveState/loadState and exportStateJson/importStateJson preserve schedule, subtitle, spec, installedPrograms
+  saveState(storage, state);
+  const reloaded = loadState(storage, '2026-12-05');
+  assert.deepEqual(reloaded.installedPrograms, [PROGRAM_30D_ID]);
+  const c2 = reloaded.categories.find((b) => b.id === 'p30_c2');
+  assert.ok(c2.subtitle.includes('17:30–19:00'));
+  assert.deepEqual(c2.schedule, {
+    startDate: '2026-12-05',
+    endDate: '2027-01-03',
+    weekdays: [2, 6],
+  });
+  assert.equal(c2.items[0].spec, '60/45/30 sn');
+
+  const imported = importStateJson(exportStateJson(reloaded), '2026-12-05');
+  assert.deepEqual(imported.installedPrograms, [PROGRAM_30D_ID]);
+  assert.equal(
+    imported.categories.find((b) => b.id === 'p30_sun_b').items[4].spec,
+    '3 × 30 sn'
+  );
 });

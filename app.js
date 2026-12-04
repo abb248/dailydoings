@@ -22,6 +22,7 @@ import {
   deleteItem,
   deleteNoteBlock,
   diffDays,
+  ensureThirtyDayWorkoutProgram,
   exportStateJson,
   formatShortTurkishDate,
   formatTurkishDate,
@@ -52,10 +53,17 @@ import {
 let todayKey = toDateKey();
 let selectedDateKey = todayKey;
 let state = loadState(window.localStorage, todayKey);
+const hydrated = ensureThirtyDayWorkoutProgram(state, todayKey);
+if (hydrated !== state) {
+  state = hydrated;
+  saveState(window.localStorage, state);
+}
 
-function computeInitialExpanded(currentState) {
+function computeInitialExpanded(currentState, dateKey = selectedDateKey) {
   const mode = currentState.settings?.initialExpand || 'first';
-  const cats = currentState.categories.filter((b) => b.kind !== 'note');
+  const cats = currentState.categories.filter(
+    (b) => b.kind !== 'note' && isBlockVisibleOnDate(b, dateKey)
+  );
   if (mode === 'all') return new Set(cats.map((c) => c.id));
   if (mode === 'none') return new Set();
   return cats.length > 0 ? new Set([cats[0].id]) : new Set();
@@ -292,7 +300,7 @@ function applySettingsToDom(settings = state.settings) {
 function formatDayCounter(startKey, targetKey) {
   const offset = diffDays(startKey, targetKey);
   if (offset >= 0) return `${offset + 1}. Gün`;
-  return `Kuruluş öncesi (${offset})`;
+  return `Başlangıca ${Math.abs(offset)} gün`;
 }
 
 function renderHeaderMeta() {
@@ -425,7 +433,9 @@ function renderProgress() {
 function renderCategoryPills(stats) {
   categoryPillsEl.innerHTML = '';
   for (const block of state.categories) {
-    if (block.kind === 'note') continue;
+    if (block.kind === 'note' || !isBlockVisibleOnDate(block, selectedDateKey)) {
+      continue;
+    }
     const tagMeta = getTagMeta(block.tag);
     const catStat = stats.byCategory[block.id] || { total: 0, completed: 0 };
     const isComplete = catStat.total > 0 && catStat.completed === catStat.total;
@@ -588,7 +598,12 @@ function buildItemRow(category, item, tagMeta) {
 
   mainRow.append(checkBtn, nameInput, noteBtn);
 
-  if (mode === 'exercise') {
+  if (typeof item.spec === 'string' && item.spec.trim().length > 0) {
+    const specPill = document.createElement('span');
+    specPill.className = 'item-spec-pill';
+    specPill.textContent = item.spec;
+    mainRow.appendChild(specPill);
+  } else if (mode === 'exercise') {
     const setRepGroup = document.createElement('div');
     setRepGroup.className = 'set-rep-group';
 
@@ -887,7 +902,14 @@ function buildCategoryCard(category, stats) {
   meterFill.style.transform = `scaleX(${catRatio})`;
   meter.appendChild(meterFill);
 
-  headerWrap.append(header, meter);
+  headerWrap.appendChild(header);
+  if (typeof category.subtitle === 'string' && category.subtitle.trim().length > 0) {
+    const metaEl = document.createElement('p');
+    metaEl.className = 'category-meta';
+    metaEl.textContent = category.subtitle;
+    headerWrap.appendChild(metaEl);
+  }
+  headerWrap.appendChild(meter);
 
   const bodyWrap = document.createElement('div');
   bodyWrap.className = 'category-body-wrap';
@@ -1012,6 +1034,22 @@ function selectDate(dateKey, direction = 0) {
   selectedDateKey = dateKey;
   calendarCursor = parseDateKey(dateKey);
   closeActiveSwipeRow = null;
+
+  const expandMode = state.settings?.initialExpand || 'first';
+  if (expandMode !== 'none') {
+    const visibleCats = state.categories.filter(
+      (b) => b.kind !== 'note' && isBlockVisibleOnDate(b, dateKey)
+    );
+    const hasExpandedVisible = visibleCats.some((c) => expandedCategories.has(c.id));
+    if (!hasExpandedVisible && visibleCats.length > 0) {
+      if (expandMode === 'all') {
+        for (const c of visibleCats) expandedCategories.add(c.id);
+      } else {
+        expandedCategories.add(visibleCats[0].id);
+      }
+    }
+  }
+
   renderAll();
 
   if (direction !== 0 && !prefersReducedMotion()) {
